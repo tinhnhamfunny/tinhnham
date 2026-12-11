@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Xì Dách Online</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{min-height:100%}
+body{font-family:"Segoe UI",Roboto,Arial,sans-serif;background:#10151c;color:#fff;display:flex;flex-direction:column;user-select:none;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+header{display:flex;align-items:center;justify-content:space-between;padding:8px 14px;background:#1a222d;border-bottom:2px solid #2b3747;gap:8px;flex-wrap:wrap}
+header h1{font-size:19px}header h1 span{color:#ffd54a}
+.hbtns{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.hbtn{background:#2b3747;color:#fff;border:0;border-radius:8px;padding:7px 11px;cursor:pointer;font-size:14px}
+.hbtn:hover{background:#3a4b61}.hbtn.on{background:#2e7d32}.hbtn.off{background:#c62828}
+.me{display:flex;align-items:center;gap:6px;font-weight:700;cursor:pointer;background:#2b3747;padding:3px 10px 3px 4px;border-radius:20px}
+.me .av{width:28px;height:28px;font-size:18px}
+main{flex:1;display:flex;flex-direction:column;padding:10px;gap:10px;max-width:1100px;width:100%;margin:0 auto}
+/* login */
+#loginView{flex:1;display:flex;align-items:center;justify-content:center;padding:16px}
+.loginBox{background:#1a222d;border:2px solid #2b3747;border-radius:16px;padding:24px;width:100%;max-width:360px;display:flex;flex-direction:column;gap:12px}
+.loginBox h2{text-align:center;font-size:24px}.loginBox h2 span{color:#ffd54a}
+.loginBox p{font-size:13px;color:#9fb0c5;text-align:center}
+input{padding:11px 12px;border-radius:10px;border:2px solid #2b3747;background:#10151c;color:#fff;font-size:16px;outline:none;user-select:text}
+input:focus{border-color:#ffd54a}
+.err{color:#ff8a80;font-size:13px;text-align:center;min-height:16px}
+/* table */
+.table{position:relative;display:flex;flex-direction:column;justify-content:space-between;gap:26px;padding:18px 10px 14px;min-height:430px;
+ background:radial-gradient(ellipse at 50% 45%,#23a05a 0%,#16723c 55%,#0c4a26 100%);
+ border:10px solid #5b3a1e;border-radius:36px;box-shadow:inset 0 0 40px rgba(0,0,0,.5),0 10px 30px rgba(0,0,0,.6),0 0 0 3px #3a2412}
+.table::before{content:"XÌ DÁCH";position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-size:clamp(40px,9vw,90px);font-weight:900;letter-spacing:8px;color:rgba(255,255,255,.06);pointer-events:none;white-space:nowrap}
+.dealerRow{display:flex;justify-content:center;min-height:150px}
+.playersRow{display:flex;justify-content:center;align-items:flex-end;gap:10px;flex-wrap:wrap}
+.seat{position:relative;display:flex;flex-direction:column;align-items:center;gap:5px;min-width:130px;padding:6px 8px;border-radius:16px;transition:.25s}
+.seat.active{background:rgba(255,213,74,.14);box-shadow:0 0 0 2px #ffd54a,0 0 18px rgba(255,213,74,.5)}
+.seat.mine .name{outline:2px solid #ffd54a}
+.name{display:flex;align-items:center;gap:6px;font-weight:700;font-size:14px;background:rgba(0,0,0,.4);padding:3px 10px 3px 4px;border-radius:22px;max-width:170px}
+.name b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.av{width:34px;height:34px;border-radius:50%;background:#fff;display:flex;align-items:center;justify-content:center;font-size:22px;flex:none}
+.crown{font-size:14px}
+.cards{display:flex;min-height:92px;align-items:center;justify-content:center;padding-right:30px}
+.card{width:58px;height:84px;border-radius:7px;background:#fff;color:#111;position:relative;margin-right:-32px;box-shadow:0 2px 6px rgba(0,0,0,.5);border:1px solid #bbb;flex:none}
+.card.red{color:#d32f2f}
+.card .c{position:absolute;left:5px;top:3px;font-weight:800;font-size:16px;line-height:1;text-align:center}
+.card .c i{display:block;font-style:normal;font-size:13px}
+.card .m{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:32px;padding-top:14px}
+.card.back{background:repeating-linear-gradient(45deg,#b71c1c 0 6px,#d32f2f 6px 12px);border:3px solid #fff}
+.card.back .c,.card.back .m{display:none}
+.card.deal{animation:deal .35s ease-out}
+@keyframes deal{from{transform:translate(-100px,-140px) rotate(-30deg);opacity:0}to{transform:none;opacity:1}}
+.info{display:flex;gap:5px;align-items:center;min-height:24px;flex-wrap:wrap;justify-content:center}
+.chipx{background:rgba(0,0,0,.55);padding:2px 9px;border-radius:12px;font-size:12px;font-weight:700}
+.chipx.good{color:#ffd54a}.chipx.bad{color:#ff8a80}
+.badge{position:absolute;top:36%;left:50%;transform:translate(-50%,-50%) rotate(-8deg);font-weight:900;font-size:16px;padding:5px 12px;border-radius:10px;white-space:nowrap;z-index:5;border:3px solid #fff;box-shadow:0 4px 14px rgba(0,0,0,.5);animation:pop .4s ease-out}
+.badge.win{background:#2e7d32}.badge.lose{background:#c62828}.badge.push{background:#546e7a}.badge.dealer{background:#6a1b9a}
+@keyframes pop{from{transform:translate(-50%,-50%) scale(.2) rotate(-8deg);opacity:0}to{transform:translate(-50%,-50%) scale(1) rotate(-8deg);opacity:1}}
+#msg{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:rgba(0,0,0,.65);padding:7px 16px;border-radius:22px;font-size:14px;font-weight:600;text-align:center;max-width:86%;z-index:4;pointer-events:none}
+.panel{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;background:#1a222d;border:2px solid #2b3747;border-radius:16px;padding:10px 14px}
+.money{display:flex;flex-direction:column;gap:2px}
+.money small{color:#9fb0c5;font-size:12px}.money b{font-size:18px;color:#ffd54a}
+.actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.btn{border:0;border-radius:12px;padding:11px 18px;font-size:15px;font-weight:800;color:#fff;cursor:pointer;box-shadow:0 4px 0 rgba(0,0,0,.4)}
+.btn:active:not(:disabled){transform:translateY(3px);box-shadow:0 1px 0 rgba(0,0,0,.4)}
+.btn:disabled{opacity:.35;cursor:not-allowed}
+.b-deal{background:#f9a825;color:#3b2a00}.b-hit{background:#2e7d32}.b-stay{background:#c62828}.b-gray{background:#455a64}
+select{padding:9px;border-radius:10px;background:#10151c;color:#fff;border:2px solid #2b3747;font-size:14px}
+.tabs{display:flex;gap:6px}
+.tab{flex:1;background:#1a222d;border:2px solid #2b3747;color:#cfd8e3;padding:9px;border-radius:12px;cursor:pointer;font-weight:700;font-size:14px}
+.tab.on{background:#2b3747;color:#ffd54a}
+.card2{background:#1a222d;border:2px solid #2b3747;border-radius:16px;padding:10px 14px;overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{padding:7px 8px;text-align:left;border-bottom:1px solid #2b3747;white-space:nowrap}
+th{color:#9fb0c5;font-size:12px;font-weight:600}
+.pos{color:#69f0ae;font-weight:700}.neg{color:#ff8a80;font-weight:700}
+.round{border-bottom:1px solid #2b3747;padding:8px 0}
+.round h4{font-size:14px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.round div.r{font-size:13px;display:flex;justify-content:space-between;gap:8px;color:#cfd8e3;padding:2px 0}
+.note{color:#9fb0c5;font-size:12px;margin-top:6px}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.72);display:none;align-items:center;justify-content:center;z-index:50;padding:16px}
+.modal.show{display:flex}
+.box{background:#1a222d;border:2px solid #2b3747;border-radius:16px;padding:18px 20px;max-width:520px;max-height:86vh;overflow:auto;line-height:1.55;font-size:14px}
+.box h2{color:#ffd54a;margin-bottom:8px}.box h3{margin:10px 0 4px;font-size:15px}.box ul{padding-left:20px}
+.avgrid{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin:10px 0}
+.avgrid button{font-size:28px;background:#2b3747;border:2px solid transparent;border-radius:12px;padding:6px;cursor:pointer}
+.avgrid button.sel{border-color:#ffd54a;background:#3a4b61}
+#toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#c62828;color:#fff;padding:10px 18px;border-radius:12px;z-index:99;font-size:14px;max-width:90%;text-align:center;display:none}
+@media(max-width:700px){
+ .seat{min-width:96px;padding:4px}
+ .card{width:44px;height:64px;margin-right:-25px}
+ .card .c{font-size:12px}.card .c i{font-size:10px}.card .m{font-size:22px;padding-top:10px}
+ .cards{min-height:68px;padding-right:22px}
+ .av{width:28px;height:28px;font-size:18px}
+ .table{border-width:7px;border-radius:26px}
+ .avgrid{grid-template-columns:repeat(5,1fr)}
+}
+</style>
+</head>
+<body>
+
+<div id="setup" hidden style="padding:24px;max-width:560px;margin:auto">
+  <h2>Chưa cấu hình Supabase</h2>
+  <p style="margin-top:8px;line-height:1.6">Mở file <b>config.js</b> và điền <code>SUPABASE_URL</code>, <code>SUPABASE_ANON_KEY</code> của dự án, rồi tải lại trang. Xem README.md để biết các bước.</p>
+</div>
+
+<div id="loginView" hidden>
+  <form class="loginBox" id="loginForm">
+    <h2>🃏 Xì Dách <span>Online</span></h2>
+    <p>Đăng nhập bằng tài khoản được cấp.</p>
+    <input id="email" type="email" placeholder="Email" autocomplete="username" required>
+    <input id="pass" type="password" placeholder="Mật khẩu" autocomplete="current-password" required>
+    <button class="btn b-deal" type="submit">Đăng nhập</button>
+    <div class="err" id="loginErr"></div>
+  </form>
+</div>
+
+<div id="app" hidden>
+<header>
+  <h1>🃏 Xì Dách <span>Online</span></h1>
+  <div class="hbtns">
+    <button class="hbtn" id="micBtn">🎙️ Vào voice</button>
+    <button class="hbtn" id="muteBtn" hidden>🔇 Tắt mic</button>
+    <button class="hbtn" id="leaveVoiceBtn" hidden>❌ Thoát voice</button>
+    <button class="hbtn" id="rulesBtn">📖 Luật</button>
+    <div class="me" id="meBtn" title="Đổi avatar"><span class="av" id="meAv"></span><span id="meName"></span></div>
+    <button class="hbtn" id="logoutBtn">Thoát</button>
+  </div>
+</header>
+<main>
+  <div class="table">
+    <div class="dealerRow" id="dealerRow"></div>
+    <div id="msg">Đang tải…</div>
+    <div class="playersRow" id="playersRow"></div>
+  </div>
+
+  <div class="panel">
+    <div class="money">
+      <small>Tiền mỗi lượt: <b id="stakeShow" style="font-size:14px"></b></small>
+      <small>Số dư của bạn</small><b id="myTotal">0đ</b>
+      <small id="myVsDealer"></small>
+    </div>
+    <div class="actions">
+      <button class="btn b-deal" id="joinBtn" hidden>Vào bàn</button>
+      <button class="btn b-deal" id="startBtn" hidden>Chia bài</button>
+      <button class="btn b-hit" id="hitBtn" hidden>Rút bài</button>
+      <button class="btn b-stay" id="stayBtn" hidden>Dằn</button>
+      <span id="passWrap" hidden><select id="passSel"></select> <button class="btn b-gray" id="passBtn">Chuyển cái</button></span>
+      <button class="btn b-gray" id="resetBtn" hidden>Huỷ ván</button>
+      <button class="btn b-gray" id="leaveBtn" hidden>Rời bàn</button>
+    </div>
+  </div>
+
+  <div class="tabs">
+    <button class="tab on" data-t="money">💰 Bảng theo dõi tiền</button>
+    <button class="tab" data-t="hist">📜 Lịch sử lượt chơi</button>
+  </div>
+  <div class="card2" id="tabMoney"></div>
+  <div class="card2" id="tabHist" hidden></div>
+  <div id="audioBox"></div>
+</main>
+</div>
+
+<div class="modal" id="avModal"><div class="box">
+  <h2>Chọn avatar của bạn</h2>
+  <div class="avgrid" id="avGrid"></div>
+  <button class="btn b-gray" id="avClose">Đóng</button>
+</div></div>
+
+<div class="modal" id="rulesModal"><div class="box">
+  <h2>Luật chơi</h2>
+  <ul>
+    <li>Mỗi người 2 lá. Tụ con <b>Rút bài</b> hoặc <b>Dằn</b>; phải đủ <b>16 điểm</b> mới được dằn (trừ Ngũ linh).</li>
+    <li>Thứ tự: Xì bàng &gt; Xì dách &gt; Ngũ linh (tổng nhỏ mạnh hơn) &gt; 16–21 điểm. Quắc (&gt;21) thua; quắc cùng quắc thì hòa.</li>
+    <li>Xì tính 1, 10 hoặc 11. J, Q, K = 10.</li>
+    <li>Sau khi tất cả tụ con xong, nhà cái rút (đủ 16) rồi bấm <b>Xét bài</b>.</li>
+    <li>Mỗi lượt cược cố định theo cấu hình. Thưởng: Xì bàng x3, Xì dách x2, Ngũ linh x2.</li>
+    <li>Tiền thắng/thua được ghi vào sổ theo từng cặp cái – con và cộng dồn sang các lượt sau. Ai làm cái thì tính với các con theo sổ riêng của cặp đó.</li>
+    <li>Chỉ chơi vui, không phải tiền thật trong game.</li>
+  </ul>
+  <button class="btn b-gray" id="rulesClose" style="margin-top:10px">Đã hiểu</button>
+</div></div>
+<div id="toast"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="config.js"></script>
+<script>
+(()=>{
+const $=s=>document.querySelector(s);
+const SUITS=['♠','♥','♦','♣'],RANKS=['A','2','3','4','5','6','7','8','9','10','J','Q','K'];
+const AVATARS=['🤡','😎','🐷','🐸','🦆','🐵','🦄','🐔','🐙','🦖','👽','🤖','💩','🥸','😜','🤪','🐼','🦊','🐶','🐱','🦁','🐯','🐮','🐧','🦉','🍆','🥑','🍕','👻','🎃','🧙','🧛','🦸','🐲','🦥','🐌'];
+const money=n=>(n<0?'−':'')+Math.abs(n).toLocaleString('vi-VN')+'đ';
+const signed=n=>(n>0?'+':n<0?'−':'')+Math.abs(n).toLocaleString('vi-VN')+'đ';
+const cls=n=>n>0?'pos':n<0?'neg':'';
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+const C=window.XD_CONFIG||{};
+if(!C.SUPABASE_URL||C.SUPABASE_URL.includes('YOUR-')){$('#setup').hidden=false;return;}
+const sb=supabase.createClient(C.SUPABASE_URL,C.SUPABASE_ANON_KEY);
+
+let me=null; // user id
+const S={profiles:{},room:null,seats:[],hands:{},ledger:[],pairs:[],revenue:[],stake:10000};
+const prevCount={};
+let busy=false;
+
+/* ---------- hand logic (khớp với SQL) ---------- */
+function info(cards){
+  const n=cards.length;let aces=0,base=0;
+  cards.forEach(x=>{const r=x%13;if(r===0)aces++;else base+=Math.min(r+1,10)});
+  if(n===2&&aces===2)return{t:'xibang',total:22};
+  if(n===2&&aces===1&&base===10)return{t:'xidach',total:21};
+  let sums=[base];for(let i=0;i<aces;i++)sums=sums.flatMap(s=>[s+1,s+10,s+11]);
+  const ok=sums.filter(s=>s<=21);
+  if(!ok.length)return{t:'bust',total:Math.min(...sums)};
+  const total=Math.max(...ok);
+  if(n>=5)return{t:'ngulinh',total};
+  if(total<16)return{t:'low',total};
+  return{t:'normal',total};
+}
+const label=h=>({xibang:'Xì bàng!',xidach:'Xì dách!',ngulinh:'Ngũ linh '+h.total,bust:'Quắc '+h.total,low:h.total+' (chưa đủ 16)',normal:''+h.total})[h.t];
+
+/* ---------- sound ---------- */
+let ac=null;
+function beep(f=700){try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();const o=ac.createOscillator(),g=ac.createGain();o.type='triangle';o.frequency.value=f;g.gain.setValueAtTime(.05,ac.currentTime);g.gain.exponentialRampToValueAtTime(.0001,ac.currentTime+.07);o.connect(g);g.connect(ac.destination);o.start();o.stop(ac.currentTime+.08)}catch(e){}}
+
+/* ---------- toast ---------- */
+let tt;function toast(t){const e=$('#toast');e.textContent=t;e.style.display='block';clearTimeout(tt);tt=setTimeout(()=>e.style.display='none',3500)}
+
+/* ---------- auth ---------- */
+$('#loginForm').onsubmit=async e=>{
+  e.preventDefault();$('#loginErr').textContent='';
+  const {error}=await sb.auth.signInWithPassword({email:$('#email').value.trim(),password:$('#pass').value});
+  if(error)$('#loginErr').textContent='Sai email hoặc mật khẩu';
+};
+$('#logoutBtn').onclick=async()=>{await voiceLeave();await sb.auth.signOut();location.reload()};
+sb.auth.onAuthStateChange((ev,session)=>{
+  if(session&&!me){me=session.user.id;boot()}
+  if(!session){$('#loginView').hidden=false;$('#app').hidden=true}
+});
+sb.auth.getSession().then(({data})=>{if(!data.session)$('#loginView').hidden=false});
+
+/* ---------- data ---------- */
+async function load(){
+  const q=t=>sb.from(t).select('*');
+  const [p,r,s,h,l,pb,dr,cf]=await Promise.all([
+    q('profiles'),q('room').single(),sb.from('seats').select('*').order('joined_at'),q('hands'),
+    sb.from('ledger').select('*').order('id',{ascending:false}).limit(300),q('pair_balances'),q('dealer_revenue'),q('config').single()]);
+  if(p.data)S.profiles=Object.fromEntries(p.data.map(x=>[x.id,x]));
+  S.room=r.data;S.seats=s.data||[];
+  S.hands=Object.fromEntries((h.data||[]).map(x=>[x.user_id,x.cards]));
+  S.ledger=l.data||[];S.pairs=pb.data||[];S.revenue=dr.data||[];
+  if(cf.data)S.stake=cf.data.stake;
+  render();
+}
+let tm;const sched=()=>{clearTimeout(tm);tm=setTimeout(load,120)};
+async function boot(){
+  $('#loginView').hidden=true;$('#app').hidden=false;
+  await load();
+  sb.channel('xd-db').on('postgres_changes',{event:'*',schema:'public'},sched).subscribe();
+}
+
+async function rpc(name,args){
+  if(busy)return;busy=true;updateButtons();
+  const {error}=await sb.rpc(name,args||{});
+  busy=false;
+  if(error)toast(error.message);
+  await load();
+}
+
+/* ---------- render ---------- */
+function cardHTML(c,up,anim){
+  const r=c%13,s=Math.floor(c/13),red=s===1||s===2;
+  return `<div class="card${up?'':' back'}${red?' red':''}${anim?' deal':''}"><div class="c">${RANKS[r]}<i>${SUITS[s]}</i></div><div class="m">${SUITS[s]}</div></div>`;
+}
+const myseat=()=>S.seats.find(x=>x.user_id===me);
+const dealerId=()=>S.room&&S.room.dealer_id;
+const STATUS={playing:'Đang rút…',stayed:'Đã dằn',bust:'Quắc!',waiting:'Chờ ván mới'};
+
+function seatHTML(seat){
+  const uid=seat.user_id,p=S.profiles[uid]||{display_name:'?',avatar:'🙂'};
+  const isDealer=uid===dealerId(),isMe=uid===me,fin=S.room.phase==='finished';
+  const hand=S.hands[uid]||[];
+  const showFace=(isMe||fin)&&hand.length>0&&seat.in_round;
+  const count=seat.in_round?(showFace?hand.length:seat.card_count):0;
+  const prev=prevCount[uid]||0;
+  let cards='';for(let i=0;i<count;i++)cards+=cardHTML(showFace?hand[i]:0,showFace,count>prev&&i>=prev);
+  if(count>prev)beep();prevCount[uid]=count;
+  let chip='';
+  if(showFace){const h=info(hand);chip=`<span class="chipx ${h.t==='bust'||h.t==='low'?'bad':(h.t==='normal'?'':'good')}">${label(h)}</span>`}
+  else if(count)chip=`<span class="chipx">${count} lá</span>`;
+  let st='';
+  if(S.room.phase==='playing'&&seat.in_round&&!isDealer)st=`<span class="chipx">${STATUS[seat.status]||''}</span>`;
+  else if(!seat.in_round&&S.room.phase!=='lobby')st=`<span class="chipx">${STATUS.waiting}</span>`;
+  let badge='';
+  if(fin&&seat.in_round&&seat.result){
+    const t={win:'THẮNG '+signed(seat.amount),lose:'THUA '+signed(seat.amount),push:'HÒA',dealer:'CÁI '+signed(seat.amount)}[seat.result];
+    badge=`<div class="badge ${seat.result==='dealer'?'dealer':seat.result}">${t}</div>`;
+  }
+  const active=(S.room.phase==='playing'&&seat.in_round&&seat.status==='playing'&&!isDealer)||(S.room.phase==='dealer'&&isDealer);
+  const mic=voice.ids.has(uid)?' 🎙️':'';
+  return `<div class="seat${active?' active':''}${isMe?' mine':''}"><div class="name"><span class="av">${esc(p.avatar)}</span><b>${isDealer?'<span class="crown">👑</span> ':''}${esc(p.display_name)}${mic}</b></div><div class="cards">${cards}</div><div class="info">${chip}${st}</div>${badge}</div>`;
+}
+
+function render(){
+  const R=S.room;if(!R)return;
+  const p=S.profiles[me]||{display_name:'?',avatar:'🙂'};
+  $('#meAv').textContent=p.avatar;$('#meName').textContent=p.display_name;
+  $('#stakeShow').textContent=money(S.stake);
+  const dSeat=S.seats.find(x=>x.user_id===R.dealer_id);
+  $('#dealerRow').innerHTML=dSeat?seatHTML(dSeat):'<div class="chipx">Chưa có nhà cái – hãy vào bàn</div>';
+  $('#playersRow').innerHTML=S.seats.filter(x=>x.user_id!==R.dealer_id).map(seatHTML).join('');
+  // message
+  const dn=S.profiles[R.dealer_id]?.display_name||'?',ms=myseat(),isDealer=me===R.dealer_id;
+  let m='';
+  if(!ms)m='Bấm "Vào bàn" để tham gia';
+  else if(R.phase==='lobby')m=S.seats.length<2?'Chờ thêm người chơi…':(isDealer?'Bạn là cái – bấm "Chia bài"':'Chờ '+dn+' chia bài');
+  else if(R.phase==='playing')m=isDealer?'Chờ các tụ con rút bài…':(ms.in_round?(ms.status==='playing'?'Lượt của bạn: Rút bài hoặc Dằn (≥16 điểm)':'Chờ những người khác…'):'Chờ ván sau');
+  else if(R.phase==='dealer')m=isDealer?'Nhà cái: rút thêm hoặc Xét bài (≥16 điểm)':'Nhà cái '+dn+' đang xét bài…';
+  else m='Ván #'+R.round_no+' kết thúc'+(isDealer?' – chia ván mới hoặc chuyển cái':'');
+  $('#msg').textContent=m;
+  // money panel
+  const tot=uid=>S.pairs.filter(x=>x.user_id===uid).reduce((a,x)=>a+x.net,0);
+  const mt=tot(me);$('#myTotal').textContent=signed(mt);$('#myTotal').className=cls(mt);
+  const vs=me!==R.dealer_id&&R.dealer_id?(S.pairs.find(x=>x.user_id===me&&x.other_id===R.dealer_id)?.net||0):0;
+  $('#myVsDealer').textContent=me===R.dealer_id?'Bạn đang làm cái':(vs===0?'Với cái '+dn+': chưa nợ':(vs<0?'Bạn nợ cái '+dn+' '+money(-vs):'Cái '+dn+' nợ bạn '+money(vs)));
+  renderMoney(tot);renderHist();updateButtons();
+}
+
+function updateButtons(){
+  const R=S.room;if(!R)return;
+  const ms=myseat(),isDealer=me===R.dealer_id,admin=S.profiles[me]?.is_admin;
+  const lob=R.phase==='lobby'||R.phase==='finished';
+  const show=(id,v)=>$(id).hidden=!v;
+  show('#joinBtn',!ms);
+  show('#leaveBtn',!!ms&&(lob||!ms.in_round));
+  show('#startBtn',!!ms&&lob&&(isDealer||admin));
+  $('#startBtn').disabled=busy||S.seats.length<2;
+  $('#startBtn').textContent=R.phase==='finished'?'Ván mới':'Chia bài';
+  const myTurn=ms&&R.phase==='playing'&&!isDealer&&ms.in_round&&ms.status==='playing';
+  const dTurn=ms&&R.phase==='dealer'&&isDealer;
+  show('#hitBtn',myTurn||dTurn);show('#stayBtn',myTurn||dTurn);
+  $('#stayBtn').textContent=dTurn?'Xét bài':'Dằn';
+  const hand=S.hands[me]||[],h=hand.length?info(hand):{t:'low',total:0};
+  $('#hitBtn').disabled=busy||hand.length>=5||h.t==='bust';
+  $('#stayBtn').disabled=busy||h.t==='low'||h.t==='bust';
+  show('#passWrap',!!ms&&lob&&(isDealer||admin)&&S.seats.length>1);
+  $('#passSel').innerHTML=S.seats.filter(x=>x.user_id!==R.dealer_id).map(x=>`<option value="${x.user_id}">${esc(S.profiles[x.user_id]?.display_name||'?')}</option>`).join('');
+  show('#resetBtn',!!ms&&(isDealer||admin)&&(R.phase==='playing'||R.phase==='dealer'));
+  show('#micBtn',!voice.on);show('#muteBtn',voice.on);show('#leaveVoiceBtn',voice.on);
+}
+
+function renderMoney(tot){
+  const R=S.room,ids=new Set(S.seats.map(x=>x.user_id));
+  const rows=[...ids].map(uid=>{
+    const p=S.profiles[uid]||{},isD=uid===R.dealer_id;
+    const vs=isD?null:(S.pairs.find(x=>x.user_id===uid&&x.other_id===R.dealer_id)?.net||0);
+    const rev=S.revenue.find(x=>x.user_id===uid);
+    return `<tr><td>${esc(p.avatar||'')} ${isD?'👑 ':''}${esc(p.display_name||'?')}</td>
+      <td class="${cls(vs||0)}">${isD?'—':signed(vs)}</td>
+      <td class="${cls(tot(uid))}">${signed(tot(uid))}</td>
+      <td class="${cls(rev?.revenue||0)}">${signed(rev?.revenue||0)}</td></tr>`}).join('');
+  const dn=S.profiles[R.dealer_id]?.display_name||'cái';
+  $('#tabMoney').innerHTML=`<table><tr><th>Người chơi</th><th>Với cái ${esc(dn)}</th><th>Tổng số dư</th><th>Doanh thu khi làm cái</th></tr>${rows||'<tr><td colspan=4>Chưa có ai ngồi bàn</td></tr>'}</table>
+  <div class="note">Số dương: người đó được nhận. Số âm: người đó đang nợ. "Với cái" là số dư riêng của cặp cái – con hiện tại, sẽ được áp cho lượt kế tiếp. Nếu đổi cái, sổ tính theo cặp mới.</div>`;
+}
+function renderHist(){
+  const groups=new Map();
+  S.ledger.forEach(x=>{if(!groups.has(x.round_no))groups.set(x.round_no,[]);groups.get(x.round_no).push(x)});
+  let html='';
+  for(const [rn,rows] of groups){
+    const d=S.profiles[rows[0].dealer_id]?.display_name||'?';
+    const rev=-rows.reduce((a,x)=>a+x.amount,0);
+    html+=`<div class="round"><h4><span>Ván #${rn} – Cái ${esc(d)} <small>(${new Date(rows[0].created_at).toLocaleString('vi-VN')})</small></span><span class="${cls(rev)}">Doanh thu cái ${signed(rev)}</span></h4>`+
+      rows.map(x=>`<div class="r"><span>${esc(S.profiles[x.player_id]?.display_name||'?')} <small>(${esc(x.player_hand||'')} vs ${esc(x.dealer_hand||'')})</small></span><span class="${cls(x.amount)}">${x.result==='push'?'Hòa':signed(x.amount)}</span></div>`).join('')+`</div>`;
+  }
+  $('#tabHist').innerHTML=html||'<div class="note">Chưa có lượt chơi nào.</div>';
+}
+
+/* ---------- events ---------- */
+$('#joinBtn').onclick=()=>rpc('join_room');
+$('#leaveBtn').onclick=()=>rpc('leave_room');
+$('#startBtn').onclick=()=>rpc('start_round');
+$('#resetBtn').onclick=()=>{if(confirm('Huỷ ván này? (không ghi sổ)'))rpc('reset_round')};
+$('#passBtn').onclick=()=>{const v=$('#passSel').value;if(v)rpc('set_dealer',{p_uid:v})};
+$('#hitBtn').onclick=()=>rpc(S.room.phase==='dealer'?'dealer_hit':'player_hit');
+$('#stayBtn').onclick=()=>rpc(S.room.phase==='dealer'?'dealer_check':'player_stay');
+document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{
+  document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on',x===t));
+  $('#tabMoney').hidden=t.dataset.t!=='money';$('#tabHist').hidden=t.dataset.t!=='hist';
+});
+$('#rulesBtn').onclick=()=>$('#rulesModal').classList.add('show');
+$('#rulesClose').onclick=()=>$('#rulesModal').classList.remove('show');
+$('#avGrid').innerHTML=AVATARS.map(a=>`<button data-a="${a}">${a}</button>`).join('');
+$('#meBtn').onclick=()=>{
+  const cur=S.profiles[me]?.avatar;
+  document.querySelectorAll('#avGrid button').forEach(b=>b.classList.toggle('sel',b.dataset.a===cur));
+  $('#avModal').classList.add('show');
+};
+$('#avClose').onclick=()=>$('#avModal').classList.remove('show');
+$('#avGrid').onclick=async e=>{
+  const b=e.target.closest('button');if(!b)return;
+  const {error}=await sb.rpc('set_avatar',{p_avatar:b.dataset.a});
+  if(error)toast(error.message);else{$('#avModal').classList.remove('show');load()}
+};
+document.querySelectorAll('.modal').forEach(m=>m.onclick=e=>{if(e.target===m)m.classList.remove('show')});
+
+/* ---------- VOICE CHAT (WebRTC mesh, tín hiệu qua Supabase Realtime) ---------- */
+const voice={on:false,muted:false,stream:null,ch:null,peers:{},ids:new Set()};
+const ICE={iceServers:[{urls:'stun:stun.l.google.com:19302'},{urls:'stun:stun1.l.google.com:19302'}]};
+const sendSig=(to,kind,data)=>voice.ch&&voice.ch.send({type:'broadcast',event:'sig',payload:{from:me,to,kind,data}});
+
+function makePeer(id){
+  const pc=new RTCPeerConnection(ICE);
+  voice.peers[id]={pc,audio:null};
+  voice.stream.getTracks().forEach(t=>pc.addTrack(t,voice.stream));
+  pc.onicecandidate=e=>{if(e.candidate)sendSig(id,'ice',e.candidate)};
+  pc.ontrack=e=>{
+    let a=voice.peers[id].audio;
+    if(!a){a=document.createElement('audio');a.autoplay=true;a.playsInline=true;$('#audioBox').appendChild(a);voice.peers[id].audio=a}
+    a.srcObject=e.streams[0];a.play().catch(()=>{});
+  };
+  pc.onconnectionstatechange=()=>{if(['failed','closed'].includes(pc.connectionState))dropPeer(id)};
+  return pc;
+}
+function dropPeer(id){
+  const p=voice.peers[id];if(!p)return;
+  try{p.pc.close()}catch(e){}
+  if(p.audio)p.audio.remove();
+  delete voice.peers[id];
+}
+async function onSig({from,to,kind,data}){
+  if(to!==me||!voice.on)return;
+  try{
+    if(kind==='offer'){
+      dropPeer(from);const pc=makePeer(from);
+      await pc.setRemoteDescription(data);
+      const ans=await pc.createAnswer();await pc.setLocalDescription(ans);
+      sendSig(from,'answer',pc.localDescription);
+    }else if(kind==='answer'){
+      const p=voice.peers[from];if(p)await p.pc.setRemoteDescription(data);
+    }else if(kind==='ice'){
+      const p=voice.peers[from];if(p)await p.pc.addIceCandidate(data);
+    }
+  }catch(e){console.warn('voice sig',e)}
+}
+async function syncPeers(){
+  const st=voice.ch.presenceState();
+  const ids=new Set(Object.keys(st).filter(k=>k!==me));
+  const before=[...voice.ids].join();
+  voice.ids=new Set([...ids,me]);
+  // người có id nhỏ hơn chủ động gọi
+  for(const id of ids){
+    if(!voice.peers[id]&&me<id){
+      const pc=makePeer(id);
+      const off=await pc.createOffer();await pc.setLocalDescription(off);
+      sendSig(id,'offer',pc.localDescription);
+    }
+  }
+  for(const id of Object.keys(voice.peers))if(!ids.has(id))dropPeer(id);
+  if([...voice.ids].join()!==before)render();
+}
+async function voiceJoin(){
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){toast('Trình duyệt không hỗ trợ mic (cần HTTPS)');return}
+  try{voice.stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}})}
+  catch(e){toast('Không truy cập được mic: hãy cho phép quyền micro');return}
+  voice.on=true;voice.muted=false;
+  voice.ch=sb.channel('xd-voice',{config:{presence:{key:me},broadcast:{self:false}}});
+  voice.ch.on('presence',{event:'sync'},syncPeers).on('broadcast',{event:'sig'},({payload})=>onSig(payload));
+  await voice.ch.subscribe(async s=>{if(s==='SUBSCRIBED')await voice.ch.track({uid:me})});
+  setMuteUI();updateButtons();
+}
+async function voiceLeave(){
+  if(!voice.on)return;
+  Object.keys(voice.peers).forEach(dropPeer);
+  if(voice.stream)voice.stream.getTracks().forEach(t=>t.stop());
+  if(voice.ch){await voice.ch.untrack();await sb.removeChannel(voice.ch)}
+  voice.on=false;voice.ch=null;voice.stream=null;voice.ids=new Set();
+  updateButtons();render();
+}
+function setMuteUI(){
+  const b=$('#muteBtn');b.textContent=voice.muted?'🎙️ Bật mic':'🔇 Tắt mic';b.className='hbtn '+(voice.muted?'off':'on');
+}
+$('#micBtn').onclick=voiceJoin;
+$('#muteBtn').onclick=()=>{
+  voice.muted=!voice.muted;
+  voice.stream.getAudioTracks().forEach(t=>t.enabled=!voice.muted);
+  setMuteUI();
+};
+$('#leaveVoiceBtn').onclick=voiceLeave;
+window.addEventListener('beforeunload',()=>{voice.stream&&voice.stream.getTracks().forEach(t=>t.stop())});
+})();
+</script>
+</body>
+</html>

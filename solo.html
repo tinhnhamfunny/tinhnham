@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Xì Dách - Blackjack Việt Nam</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{font-family:"Segoe UI",Roboto,Arial,sans-serif;background:#10151c;color:#fff;display:flex;flex-direction:column;overflow-x:hidden;user-select:none}
+header{display:flex;align-items:center;justify-content:space-between;padding:8px 16px;background:#1a222d;border-bottom:2px solid #2b3747}
+header h1{font-size:20px;letter-spacing:.5px}
+header h1 span{color:#ffd54a}
+.hbtns{display:flex;gap:8px}
+.hbtn{background:#2b3747;color:#fff;border:0;border-radius:8px;padding:7px 12px;cursor:pointer;font-size:14px}
+.hbtn:hover{background:#3a4b61}
+main{flex:1;display:flex;flex-direction:column;padding:12px;gap:10px;max-width:1100px;width:100%;margin:0 auto}
+.table{flex:1;position:relative;display:flex;flex-direction:column;justify-content:space-between;padding:18px 14px 14px;min-height:430px;
+ background:radial-gradient(ellipse at 50% 45%,#23a05a 0%,#16723c 55%,#0c4a26 100%);
+ border:10px solid #5b3a1e;border-radius:36px;box-shadow:inset 0 0 40px rgba(0,0,0,.5),0 10px 30px rgba(0,0,0,.6),0 0 0 3px #3a2412}
+.table::before{content:"XÌ DÁCH";position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-size:clamp(40px,9vw,92px);font-weight:900;letter-spacing:8px;color:rgba(255,255,255,.06);pointer-events:none;white-space:nowrap}
+.dealerRow{display:flex;justify-content:center}
+.playersRow{display:flex;justify-content:space-around;align-items:flex-end;gap:8px}
+.seat{position:relative;display:flex;flex-direction:column;align-items:center;gap:6px;min-width:150px;padding:6px 8px;border-radius:16px;transition:.25s}
+.seat.active{background:rgba(255,213,74,.14);box-shadow:0 0 0 2px #ffd54a,0 0 18px rgba(255,213,74,.5)}
+.seat.you{transform:scale(1.08)}
+.name{display:flex;align-items:center;gap:6px;font-weight:700;font-size:14px;background:rgba(0,0,0,.35);padding:3px 10px 3px 4px;border-radius:20px}
+.av{width:26px;height:26px;border-radius:50%;background:#fff;display:flex;align-items:center;justify-content:center;font-size:16px}
+.cards{display:flex;min-height:96px;align-items:center;justify-content:center;padding:0 30px 0 0}
+.card{width:62px;height:90px;border-radius:7px;background:#fff;color:#111;position:relative;margin-right:-34px;box-shadow:0 2px 6px rgba(0,0,0,.5);border:1px solid #bbb;flex:none}
+.card.red{color:#d32f2f}
+.card .c{position:absolute;left:5px;top:3px;font-weight:800;font-size:17px;line-height:1;text-align:center}
+.card .c i{display:block;font-style:normal;font-size:14px}
+.card .m{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:34px;padding-top:14px}
+.card.back{background:repeating-linear-gradient(45deg,#b71c1c 0 6px,#d32f2f 6px 12px);border:3px solid #fff}
+.card.back .c,.card.back .m{display:none}
+.card.deal{animation:deal .35s ease-out}
+.card.flip{animation:flip .35s ease}
+@keyframes deal{from{transform:translate(-120px,-160px) rotate(-30deg);opacity:0}to{transform:none;opacity:1}}
+@keyframes flip{0%{transform:rotateY(90deg)}100%{transform:none}}
+.info{display:flex;gap:6px;align-items:center;min-height:26px;flex-wrap:wrap;justify-content:center}
+.score{background:rgba(0,0,0,.55);padding:2px 10px;border-radius:12px;font-size:13px;font-weight:700}
+.score.good{color:#ffd54a}.score.bad{color:#ff8a80}
+.bet{background:#ffd54a;color:#3b2a00;padding:2px 10px;border-radius:12px;font-size:13px;font-weight:800}
+.bet:empty,.score:empty{display:none}
+.badge{position:absolute;top:34%;left:50%;transform:translate(-50%,-50%) rotate(-8deg);font-weight:900;font-size:20px;padding:6px 14px;border-radius:10px;white-space:nowrap;z-index:5;animation:pop .4s ease-out;border:3px solid #fff;box-shadow:0 4px 14px rgba(0,0,0,.5)}
+.badge.win{background:#2e7d32}.badge.lose{background:#c62828}.badge.push{background:#546e7a}
+@keyframes pop{from{transform:translate(-50%,-50%) scale(.2) rotate(-8deg);opacity:0}to{transform:translate(-50%,-50%) scale(1) rotate(-8deg);opacity:1}}
+#msg{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:rgba(0,0,0,.6);padding:8px 20px;border-radius:24px;font-size:16px;font-weight:600;text-align:center;max-width:80%;z-index:4;pointer-events:none}
+.panel{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;background:#1a222d;border:2px solid #2b3747;border-radius:16px;padding:10px 14px}
+.money{display:flex;flex-direction:column;gap:2px;min-width:140px}
+.money small{color:#9fb0c5;font-size:12px}
+.money b{font-size:20px;color:#ffd54a}
+.chips{display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:center}
+.chip{width:52px;height:52px;border-radius:50%;border:4px dashed rgba(255,255,255,.85);color:#fff;font-weight:800;font-size:14px;cursor:pointer;box-shadow:0 3px 0 rgba(0,0,0,.5),inset 0 0 0 3px rgba(0,0,0,.25);transition:.12s}
+.chip:hover:not(:disabled){transform:translateY(-3px)}
+.chip:disabled{opacity:.35;cursor:not-allowed}
+.c10{background:#1976d2}.c50{background:#d32f2f}.c100{background:#2e7d32}.c500{background:#7b1fa2}.c1000{background:#212121}
+.sm{background:#2b3747;border:0;color:#fff;padding:8px 12px;border-radius:8px;cursor:pointer;font-size:13px}
+.sm:disabled{opacity:.4;cursor:not-allowed}
+.actions{display:flex;gap:8px}
+.btn{border:0;border-radius:12px;padding:12px 22px;font-size:16px;font-weight:800;color:#fff;cursor:pointer;box-shadow:0 4px 0 rgba(0,0,0,.4);transition:.1s}
+.btn:active:not(:disabled){transform:translateY(3px);box-shadow:0 1px 0 rgba(0,0,0,.4)}
+.btn:disabled{opacity:.35;cursor:not-allowed}
+.deal-b{background:#f9a825;color:#3b2a00}.hit{background:#2e7d32}.stay{background:#c62828}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.7);display:none;align-items:center;justify-content:center;z-index:50;padding:16px}
+.modal.show{display:flex}
+.box{background:#1a222d;border:2px solid #2b3747;border-radius:16px;padding:20px 24px;max-width:560px;max-height:85vh;overflow:auto;line-height:1.55;font-size:14px}
+.box h2{color:#ffd54a;margin-bottom:8px}
+.box h3{margin:10px 0 4px;font-size:15px}
+.box ul{padding-left:20px}
+.box .btn{margin-top:12px;background:#2e7d32}
+@media(max-width:700px){
+ .seat{min-width:100px;padding:4px}
+ .card{width:46px;height:68px;margin-right:-26px}
+ .card .c{font-size:13px}.card .c i{font-size:11px}
+ .card .m{font-size:24px;padding-top:10px}
+ .cards{min-height:72px;padding-right:22px}
+ .seat.you{transform:none}
+ .chip{width:44px;height:44px;font-size:12px}
+ .btn{padding:10px 14px;font-size:14px}
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>🃏 Xì Dách <span>Blackjack Việt Nam</span></h1>
+  <div class="hbtns">
+    <button class="hbtn" id="soundBtn">🔊 Âm thanh</button>
+    <button class="hbtn" id="rulesBtn">📖 Luật chơi</button>
+  </div>
+</header>
+
+<main>
+  <div class="table" id="table">
+    <div class="dealerRow"><div class="seat" id="seat-d"></div></div>
+    <div id="msg">Đặt cược để bắt đầu!</div>
+    <div class="playersRow">
+      <div class="seat" id="seat-0"></div>
+      <div class="seat you" id="seat-1"></div>
+      <div class="seat" id="seat-2"></div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="money">
+      <small>Số dư</small><b id="balance">0</b>
+      <small>Cược: <span id="betShow">0</span></small>
+    </div>
+    <div class="chips" id="chips">
+      <button class="chip c10" data-v="10">10</button>
+      <button class="chip c50" data-v="50">50</button>
+      <button class="chip c100" data-v="100">100</button>
+      <button class="chip c500" data-v="500">500</button>
+      <button class="chip c1000" data-v="1000">1K</button>
+      <button class="sm" id="clearBet">Xóa cược</button>
+      <button class="sm" id="rebet">Cược lại</button>
+      <button class="sm" id="refill" style="display:none;background:#f9a825;color:#3b2a00">+1000 xu</button>
+    </div>
+    <div class="actions">
+      <button class="btn deal-b" id="dealBtn">Chia bài</button>
+      <button class="btn hit" id="hitBtn" disabled>Rút bài</button>
+      <button class="btn stay" id="stayBtn" disabled>Dằn</button>
+    </div>
+  </div>
+</main>
+
+<div class="modal" id="rulesModal"><div class="box">
+  <h2>Luật chơi Xì Dách</h2>
+  <p>Đạt tổng điểm gần 21 nhất mà không vượt quá. Bạn cùng 2 tụ con khác chơi với Nhà cái.</p>
+  <h3>Giá trị bài</h3>
+  <ul><li>2–10: đúng số trên lá bài. J, Q, K = 10.</li><li>Xì (A) tính 1, 10 hoặc 11 – tự chọn có lợi nhất.</li></ul>
+  <h3>Thứ tự mạnh → yếu</h3>
+  <ul>
+    <li><b>Xì bàng</b> (2 lá xì) – thưởng x3</li>
+    <li><b>Xì dách</b> (xì + 10/J/Q/K) – thưởng x2</li>
+    <li><b>Ngũ linh</b> (5 lá, tổng ≤ 21) – x2, tổng nhỏ hơn thì mạnh hơn</li>
+    <li>Thường 16–21 điểm, càng cao càng tốt – x1</li>
+    <li>Quắc (&gt; 21): thua; quắc cùng quắc thì hòa</li>
+  </ul>
+  <h3>Cách chơi</h3>
+  <ul>
+    <li>Đặt cược, bấm <b>Chia bài</b>: mỗi người nhận 2 lá.</li>
+    <li><b>Rút bài</b> để lấy thêm (tối đa 5 lá), <b>Dằn</b> để dừng.</li>
+    <li>Phải có <b>ít nhất 16 điểm</b> mới được dằn (trừ Ngũ linh).</li>
+    <li>Nhà cái rút đủ 16 điểm rồi lần lượt xét bài từng tụ con.</li>
+    <li>Nhà cái có xì dách/xì bàng thì xét bài ngay.</li>
+  </ul>
+  <button class="btn" id="closeRules">Đã hiểu</button>
+</div></div>
+
+<script>
+(()=>{
+const $=s=>document.querySelector(s);
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const SUITS=['♠','♥','♦','♣'],RANKS=['A','2','3','4','5','6','7','8','9','10','J','Q','K'];
+
+/* ---------- sound ---------- */
+let soundOn=true,ac=null;
+function beep(f=440,d=.08,type='sine',v=.08,when=0){
+  if(!soundOn)return;
+  try{
+    ac=ac||new (window.AudioContext||window.webkitAudioContext)();
+    const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime+when;
+    o.type=type;o.frequency.value=f;g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(.0001,t+d);
+    o.connect(g);g.connect(ac.destination);o.start(t);o.stop(t+d);
+  }catch(e){}
+}
+const sfx={card:()=>beep(700,.06,'triangle',.06),chip:()=>beep(1200,.05,'square',.03),
+  win:()=>[523,659,784].forEach((f,i)=>beep(f,.18,'sine',.08,i*.1)),
+  lose:()=>[330,262].forEach((f,i)=>beep(f,.22,'sawtooth',.05,i*.15)),push:()=>beep(440,.2)};
+
+/* ---------- hand logic ---------- */
+const val=r=>r==='A'?0:(['J','Q','K'].includes(r)?10:parseInt(r));
+function handInfo(cards){
+  const n=cards.length,aces=cards.filter(c=>c.r==='A').length;
+  const base=cards.reduce((s,c)=>s+val(c.r),0);
+  if(n===2&&aces===2)return{type:'xibang',total:22,score:1000,mult:3};
+  if(n===2&&aces===1&&base===10)return{type:'xidach',total:21,score:900,mult:2};
+  let sums=[base];
+  for(let i=0;i<aces;i++)sums=sums.flatMap(s=>[s+1,s+10,s+11]);
+  const ok=sums.filter(s=>s<=21);
+  if(!ok.length)return{type:'bust',total:Math.min(...sums),score:0,mult:1};
+  const total=Math.max(...ok);
+  if(n===5)return{type:'ngulinh',total,score:800+(22-total),mult:2};
+  if(total<16)return{type:'low',total,score:-1,mult:1};
+  return{type:'normal',total,score:total,mult:1};
+}
+function label(h){
+  return {xibang:'Xì bàng!',xidach:'Xì dách!',ngulinh:'Ngũ linh '+h.total,bust:'Quắc '+h.total,
+    low:h.total+' (chưa đủ 16)',normal:''+h.total}[h.type];
+}
+const isNatural=h=>h.type==='xibang'||h.type==='xidach';
+
+/* ---------- state ---------- */
+let deck=[],balance=+localStorage.getItem('xd_balance')||1000,bet=0,lastBet=0,busy=false,phase='bet',playerDone=null;
+if(localStorage.getItem('xd_balance')==='0')balance=0;
+const dealer={id:'d',name:'Nhà cái',av:'👑',cards:[],reveal:false,bet:0};
+const players=[
+  {id:0,name:'Minh',av:'🧔',cards:[],reveal:false,bet:0,bank:1500,bot:true},
+  {id:1,name:'Bạn',av:'😎',cards:[],reveal:false,bet:0,you:true},
+  {id:2,name:'Lan',av:'👩',cards:[],reveal:false,bet:0,bank:1500,bot:true}
+];
+const all=()=>[...players,dealer];
+
+function newDeck(){
+  deck=[];for(const s of SUITS)for(const r of RANKS)deck.push({r,s});
+  for(let i=deck.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[deck[i],deck[j]]=[deck[j],deck[i]]}
+}
+const draw=()=>{if(deck.length<10)newDeck();return deck.pop()};
+
+/* ---------- rendering ---------- */
+function cardEl(c,up,anim,flip){
+  const d=document.createElement('div');
+  d.className='card'+(up?'':' back')+((c.s==='♥'||c.s==='♦')?' red':'')+(anim?' deal':'')+(flip?' flip':'');
+  d.innerHTML=`<div class="c">${c.r}<i>${c.s}</i></div><div class="m">${c.s}</div>`;
+  return d;
+}
+function seatShell(s){
+  const el=$('#seat-'+s.id);
+  if(!el.dataset.ok){
+    el.innerHTML=`<div class="name"><span class="av">${s.av}</span>${s.name}</div><div class="cards"></div><div class="info"><span class="score"></span><span class="bet"></span></div>`;
+    el.dataset.ok=1;
+  }
+  return el;
+}
+function render(s,anim=false,flip=false){
+  const el=seatShell(s),box=el.querySelector('.cards');
+  const up=s.you||s.reveal;
+  box.innerHTML='';
+  s.cards.forEach((c,i)=>box.appendChild(cardEl(c,up,anim&&i===s.cards.length-1,flip)));
+  const sc=el.querySelector('.score');
+  if(!s.cards.length){sc.textContent='';}
+  else if(up){const h=handInfo(s.cards);sc.textContent=label(h);
+    sc.className='score '+(h.type==='bust'||h.type==='low'?'bad':(h.type==='normal'?'':'good'));}
+  else{sc.textContent=s.cards.length+' lá';sc.className='score';}
+  el.querySelector('.bet').textContent=s.bet?('Cược '+s.bet):'';
+}
+function setActive(s){document.querySelectorAll('.seat').forEach(e=>e.classList.remove('active'));if(s)$('#seat-'+s.id).classList.add('active')}
+function badge(s,cls,text){
+  const el=$('#seat-'+s.id);el.querySelectorAll('.badge').forEach(b=>b.remove());
+  if(!cls)return;const b=document.createElement('div');b.className='badge '+cls;b.textContent=text;el.appendChild(b);
+}
+const msg=t=>$('#msg').textContent=t;
+function updateUI(){
+  $('#balance').textContent=balance.toLocaleString('vi-VN');
+  $('#betShow').textContent=bet;
+  const betting=phase==='bet'&&!busy;
+  document.querySelectorAll('.chip').forEach(c=>c.disabled=!betting||bet+ +c.dataset.v>balance);
+  $('#dealBtn').disabled=!betting||bet<=0;
+  $('#clearBet').disabled=!betting||!bet;
+  $('#rebet').disabled=!betting||!lastBet||lastBet>balance;
+  const you=players[1],h=handInfo(you.cards);
+  const turn=phase==='you';
+  $('#hitBtn').disabled=!turn||you.cards.length>=5||h.type==='bust'||isNatural(h);
+  $('#stayBtn').disabled=!turn||!(h.total>=16||you.cards.length===5);
+  $('#refill').style.display=(betting&&balance<10)?'':'none';
+  localStorage.setItem('xd_balance',balance);
+}
+
+/* ---------- game flow ---------- */
+async function dealRound(){
+  if(busy||bet<=0||bet>balance)return;
+  busy=true;phase='deal';lastBet=bet;balance-=bet;
+  all().forEach(s=>{s.cards=[];s.reveal=false;s.bet=0;badge(s)});
+  players[1].bet=bet;
+  for(const b of [players[0],players[2]]){
+    if(b.bank<10)b.bank=1500;
+    const opts=[10,50,100].filter(v=>v<=b.bank);b.bet=opts[Math.random()*opts.length|0];
+  }
+  all().forEach(s=>render(s));setActive(null);updateUI();
+  if(deck.length<25)newDeck();
+  msg('Đang chia bài…');
+  const order=[players[0],players[1],players[2],dealer];
+  for(let r=0;r<2;r++)for(const s of order){s.cards.push(draw());render(s,true);sfx.card();await sleep(200);}
+  await sleep(300);
+
+  const dh=handInfo(dealer.cards);
+  if(isNatural(dh)){
+    msg('Nhà cái có '+label(dh)+' – xét bài ngay!');
+    await sleep(900);
+    await settle();return;
+  }
+  // player turn
+  const you=players[1];
+  if(isNatural(handInfo(you.cards))){
+    msg('Bạn có '+label(handInfo(you.cards))+'!');await sleep(900);
+  }else{
+    phase='you';setActive(you);msg('Lượt của bạn: Rút bài hoặc Dằn (cần ≥ 16 điểm)');busy=false;updateUI();
+    await new Promise(r=>playerDone=r);
+    busy=true;
+  }
+  phase='bots';setActive(null);updateUI();
+  // bots
+  for(const b of [players[0],players[2]]){
+    setActive(b);msg(b.name+' đang chơi…');await sleep(700);
+    while(true){
+      const h=handInfo(b.cards);
+      if(isNatural(h)||h.type==='bust'||b.cards.length>=5)break;
+      const hit=h.type==='low'||(h.total<18&&b.cards.length<4&&Math.random()<.3);
+      if(!hit)break;
+      b.cards.push(draw());render(b,true);sfx.card();await sleep(650);
+    }
+    msg(b.name+' dằn.');await sleep(400);
+  }
+  // dealer
+  setActive(dealer);msg('Nhà cái đang rút bài…');await sleep(800);
+  while(true){
+    const h=handInfo(dealer.cards);
+    if(isNatural(h)||h.type==='bust'||dealer.cards.length>=5)break;
+    const hit=h.type==='low'||(h.total<18&&dealer.cards.length<4&&Math.random()<.3);
+    if(!hit)break;
+    dealer.cards.push(draw());render(dealer,true);sfx.card();await sleep(700);
+  }
+  await settle();
+}
+
+async function settle(){
+  phase='settle';busy=true;setActive(null);updateUI();
+  // reveal dealer
+  dealer.reveal=true;render(dealer,false,true);sfx.card();
+  const dh=handInfo(dealer.cards);msg('Nhà cái: '+label(dh));
+  await sleep(1000);
+  let net=0;
+  for(const p of players){
+    setActive(p);p.reveal=true;render(p,false,true);sfx.card();
+    const ph=handInfo(p.cards);
+    let res,mult,win=0;
+    if(ph.score===dh.score){res='push';mult=0}
+    else if(ph.score>dh.score){res='win';mult=ph.mult}
+    else{res='lose';mult=dh.mult}
+    const amt=p.bet*mult;
+    if(p.you){
+      if(res==='win'){balance+=p.bet+amt;net=amt}
+      else if(res==='push'){balance+=p.bet}
+      else{net=-Math.min(amt,p.bet+balance);balance=Math.max(0,balance-(amt-p.bet));}
+    }
+    if(res==='lose'&&p.you)badge(p,'lose','THUA −'+(-net));
+    else if(res==='win')badge(p,'win','THẮNG +'+amt);
+    else if(res==='push')badge(p,'push','HÒA');
+    else badge(p,'lose','THUA −'+amt);
+    if(p.you){(res==='win'?sfx.win:res==='lose'?sfx.lose:sfx.push)();}
+    updateUI();
+    await sleep(900);
+  }
+  setActive(null);
+  const you=players[1];
+  const yh=handInfo(you.cards);
+  const r=yh.score===dh.score?'Hòa với nhà cái.':(yh.score>dh.score?`Bạn thắng +${net}!`:`Bạn thua −${Math.abs(net)}.`);
+  msg(r+' Đặt cược ván mới.');
+  bet=0;phase='bet';busy=false;updateUI();
+  if(balance>=lastBet&&lastBet>0){bet=0}
+}
+
+/* ---------- player actions ---------- */
+function hit(){
+  if(phase!=='you')return;
+  const you=players[1];you.cards.push(draw());render(you,true);sfx.card();
+  const h=handInfo(you.cards);updateUI();
+  if(h.type==='bust'){msg('Bạn bị quắc!');phase='bots';updateUI();setTimeout(()=>playerDone&&playerDone(),900)}
+  else if(you.cards.length>=5){msg('Ngũ linh! '+h.total+' điểm');phase='bots';updateUI();setTimeout(()=>playerDone&&playerDone(),900)}
+}
+function stay(){
+  if(phase!=='you')return;
+  const h=handInfo(players[1].cards);
+  if(h.total<16&&players[1].cards.length<5)return;
+  phase='bots';updateUI();playerDone&&playerDone();
+}
+
+/* ---------- events ---------- */
+document.querySelectorAll('.chip').forEach(c=>c.onclick=()=>{
+  const v=+c.dataset.v;if(bet+v>balance)return;bet+=v;sfx.chip();
+  players[1].bet=bet;render(players[1]);updateUI();
+});
+$('#clearBet').onclick=()=>{bet=0;players[1].bet=0;render(players[1]);updateUI()};
+$('#rebet').onclick=()=>{if(lastBet<=balance){bet=lastBet;players[1].bet=bet;sfx.chip();render(players[1]);updateUI()}};
+$('#refill').onclick=()=>{balance+=1000;msg('Bạn nhận thêm 1000 xu!');updateUI()};
+$('#dealBtn').onclick=dealRound;
+$('#hitBtn').onclick=hit;
+$('#stayBtn').onclick=stay;
+$('#soundBtn').onclick=e=>{soundOn=!soundOn;e.target.textContent=soundOn?'🔊 Âm thanh':'🔇 Âm thanh'};
+$('#rulesBtn').onclick=()=>$('#rulesModal').classList.add('show');
+$('#closeRules').onclick=()=>$('#rulesModal').classList.remove('show');
+$('#rulesModal').onclick=e=>{if(e.target.id==='rulesModal')e.target.classList.remove('show')};
+document.addEventListener('keydown',e=>{
+  if(e.key==='h'||e.key==='H')hit();
+  else if(e.key==='s'||e.key==='S')stay();
+  else if(e.key==='Enter'&&phase==='bet')dealRound();
+});
+
+newDeck();all().forEach(s=>render(s));updateUI();
+})();
+</script>
+</body>
+</html>
