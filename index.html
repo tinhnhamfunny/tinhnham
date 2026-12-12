@@ -395,8 +395,8 @@ body:not(.inapp) #chatFab{display:none!important}
     <img class="logoL" src="logo.png" alt="" onerror="this.remove()">
     <h2>Vào phòng chơi</h2>
     <p>Nhập ID phòng và mật khẩu phòng do nhà cái cung cấp.</p>
-    <input id="roomId" placeholder="ID phòng" autocomplete="off" autocapitalize="characters" required>
-    <input id="roomPass" type="password" placeholder="Mật khẩu phòng" autocomplete="off" required>
+    <input id="roomId" name="room_code_x" placeholder="ID phòng (ví dụ: TINHNHAM)" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" required>
+    <input id="roomPass" name="room_secret_x" type="password" placeholder="Mật khẩu phòng" autocomplete="new-password" required>
     <button class="btn b-deal" type="submit">Vào phòng</button>
     <div class="err" id="roomErr"></div>
     <button class="btn b-gray" id="roomLogout" type="button">Đăng xuất</button>
@@ -660,6 +660,17 @@ let tt;function toast(t){const e=$('#toast');e.textContent=t;e.style.display='bl
 /* ---------- auth ---------- */
 const LOCALMODE=noCfg;
 let recovering=false;
+function viErr(m){
+  m=String(m||'');let x;
+  if(x=m.match(/after (\d+) seconds/))return `Vui lòng đợi ${x[1]} giây rồi thử lại (Supabase giới hạn số lần gửi).`;
+  if(/rate limit/i.test(m))return 'Gửi email quá nhiều lần, hãy đợi ít phút rồi thử lại.';
+  if(/already registered|already been registered/i.test(m))return 'Email này đã đăng ký. Hãy đăng nhập (hoặc dùng Quên mật khẩu).';
+  if(/Email not confirmed/i.test(m))return 'Email chưa được xác nhận. Hãy mở thư xác nhận rồi đăng nhập lại.';
+  if(/invalid login/i.test(m))return 'Sai email hoặc mật khẩu';
+  if(/password should be at least/i.test(m))return 'Mật khẩu quá ngắn (tối thiểu 8 ký tự)';
+  if(/valid email|invalid format/i.test(m))return 'Email không hợp lệ';
+  return m;
+}
 function showView(v){document.body.classList.toggle('inapp',v==='app');$('#loginView').hidden=v!=='login';$('#roomView').hidden=v!=='room';$('#app').hidden=v!=='app'}
 function authTab(t){
   document.querySelectorAll('.atabs button').forEach(b=>b.classList.toggle('on',b.dataset.a===t));
@@ -679,7 +690,7 @@ function showCode(code,cb){
 $('#loginForm').onsubmit=async e=>{
   e.preventDefault();$('#loginErr').textContent='';
   const {error}=await sb.auth.signInWithPassword({email:$('#email').value.trim(),password:$('#pass').value});
-  if(error)$('#loginErr').textContent=error.message&&!/invalid/i.test(error.message)?error.message:'Sai tên đăng nhập hoặc mật khẩu';
+  if(error)$('#loginErr').textContent=viErr(error.message)||'Sai tên đăng nhập hoặc mật khẩu';
 };
 $('#regForm').onsubmit=async e=>{
   e.preventDefault();$('#loginErr').textContent='';
@@ -687,11 +698,11 @@ $('#regForm').onsubmit=async e=>{
   const u=$('#rgUser').value.trim(),n=$('#rgName').value.trim();
   if(LOCALMODE){
     const r=await sb.auth.signUp({username:u,display_name:n,password:$('#rgPass').value});
-    if(r.error){$('#loginErr').textContent=r.error.message;return}
+    if(r.error){$('#loginErr').textContent=viErr(r.error.message);return}
     showCode(r.data.recovery_code);
   }else{
     const r=await sb.auth.signUp({email:u,password:$('#rgPass').value,options:{data:{display_name:n||u.split('@')[0]}}});
-    if(r.error){$('#loginErr').textContent=r.error.message;return}
+    if(r.error){$('#loginErr').textContent=viErr(r.error.message);return}
     if(!r.data.session){$('#loginOk').textContent='Đã tạo tài khoản. Kiểm tra email để xác nhận rồi đăng nhập.';authTab('in')}
   }
 };
@@ -699,16 +710,16 @@ $('#rstForm').onsubmit=async e=>{
   e.preventDefault();$('#loginErr').textContent='';$('#loginOk').textContent='';
   if(LOCALMODE){
     const r=await sb.auth.resetWithCode({username:$('#rsUser').value.trim(),code:$('#rsCode').value,new_password:$('#rsPass').value});
-    if(r.error){$('#loginErr').textContent=r.error.message;return}
+    if(r.error){$('#loginErr').textContent=viErr(r.error.message);return}
     $('#rstForm').reset();authTab('in');$('#loginOk').textContent='Đã đặt lại mật khẩu. Hãy đăng nhập bằng mật khẩu mới.';
     showCode(r.data.recovery_code);
   }else if(recovering){
     const {error}=await sb.auth.updateUser({password:$('#rsPass').value});
-    if(error){$('#loginErr').textContent=error.message;return}
+    if(error){$('#loginErr').textContent=viErr(error.message);return}
     recovering=false;$('#loginOk').textContent='Đã đổi mật khẩu.';
   }else{
     const {error}=await sb.auth.resetPasswordForEmail($('#rsUser').value.trim(),{redirectTo:location.origin+location.pathname});
-    if(error){$('#loginErr').textContent=error.message;return}
+    if(error){$('#loginErr').textContent=viErr(error.message);return}
     $('#loginOk').textContent='Nếu email tồn tại, bạn sẽ nhận được thư đặt lại mật khẩu.';
   }
 };

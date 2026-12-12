@@ -192,9 +192,9 @@ begin
     end if;
   end loop;
   if v_next is null then
-    update room set phase = 'dealer', turn_uid = v_room.dealer_id, updated_at = now();
+    update room set phase = 'dealer', turn_uid = v_room.dealer_id, updated_at = now() where true;
   else
-    update room set turn_uid = v_next, updated_at = now();
+    update room set turn_uid = v_next, updated_at = now() where true;
   end if;
 end $$;
 
@@ -231,7 +231,7 @@ begin
   if exists (select 1 from seats where in_round and user_id <> v_room.dealer_id and result is null) then return; end if;
   select coalesce(-sum(amount), 0) into v_sum from ledger where round_no = v_room.round_no;
   update seats set result = 'dealer', amount = v_sum, revealed = true where user_id = v_room.dealer_id;
-  update room set phase = 'finished', turn_uid = null, updated_at = now();
+  update room set phase = 'finished', turn_uid = null, updated_at = now() where true;
 end $$;
 
 -- Xét hết những tụ con còn lại
@@ -265,7 +265,7 @@ begin
   if not exists (select 1 from profiles where id = v_uid) then raise exception 'Tài khoản chưa có hồ sơ'; end if;
   insert into seats(user_id) values (v_uid) on conflict do nothing;
   insert into hands(user_id) values (v_uid) on conflict do nothing;
-  if v_room.dealer_id is null then update room set dealer_id = v_uid, updated_at = now(); end if;
+  if v_room.dealer_id is null then update room set dealer_id = v_uid, updated_at = now() where true; end if;
 end $$;
 
 create or replace function leave_room() returns void
@@ -280,10 +280,10 @@ begin
   update hands set cards = '{}' where user_id = v_uid;
   if v_room.dealer_id = v_uid then
     select user_id into v_next from seats order by joined_at limit 1;
-    update room set dealer_id = v_next, updated_at = now();
+    update room set dealer_id = v_next, updated_at = now() where true;
   end if;
   if not exists (select 1 from seats) then
-    update room set phase = 'lobby', updated_at = now();
+    update room set phase = 'lobby', updated_at = now() where true;
   end if;
 end $$;
 
@@ -295,7 +295,7 @@ begin
   if not (v_uid = v_room.dealer_id or is_admin(v_uid)) then raise exception 'Chỉ nhà cái hoặc admin được chuyển cái'; end if;
   if v_room.phase not in ('lobby','finished') then raise exception 'Chỉ chuyển cái khi chưa chia bài'; end if;
   if not exists (select 1 from seats where user_id = p_uid) then raise exception 'Người này chưa ngồi bàn'; end if;
-  update room set dealer_id = p_uid, updated_at = now();
+  update room set dealer_id = p_uid, updated_at = now() where true;
 end $$;
 
 create or replace function new_round() returns void
@@ -308,9 +308,9 @@ begin
   if (select count(*) from seats) < 2 then raise exception 'Cần ít nhất 2 người trên bàn'; end if;
   -- xoá bài và kết quả thắng/thua của ván trước (sổ nợ vẫn giữ nguyên)
   update seats set ready = (user_id = v_room.dealer_id), in_round = false, status = 'waiting', card_count = 0,
-                   revealed = false, result = null, amount = null;
-  update hands set cards = '{}';
-  update room set phase = 'lobby', turn_uid = null, ready_open = true, updated_at = now();
+                   revealed = false, result = null, amount = null where true;
+  update hands set cards = '{}' where true;
+  update room set phase = 'lobby', turn_uid = null, ready_open = true, updated_at = now() where true;
 end $$;
 
 create or replace function set_ready(p_ready boolean default true) returns void
@@ -333,8 +333,8 @@ begin
   if v_room.phase not in ('lobby','finished') then raise exception 'Ván đang diễn ra'; end if;
   if not v_room.ready_open then raise exception 'Hãy bấm "Ván mới" để mọi người sẵn sàng trước'; end if;
   if exists (select 1 from seats where user_id <> v_room.dealer_id and not ready) then raise exception 'Còn nhà con chưa bấm sẵn sàng'; end if;
-  update seats set ready = false;
-  update room set ready_open = false;
+  update seats set ready = false where true;
+  update room set ready_open = false where true;
   select count(*) into n from seats;
   if n < 2 then raise exception 'Cần ít nhất 2 người trên bàn'; end if;
   if not exists (select 1 from seats where user_id = v_room.dealer_id) then raise exception 'Nhà cái chưa ngồi bàn'; end if;
@@ -349,7 +349,7 @@ begin
   end loop;
   update deck set cards = d where id = 1;
   update votes set status = 'rejected', closed_at = now() where status = 'open' and kind <> 'dealer_cancel';
-  update room set phase = 'playing', round_no = round_no + 1, updated_at = now();
+  update room set phase = 'playing', round_no = round_no + 1, updated_at = now() where true;
   -- bài đặc biệt
   select cards into v_dc from hands where user_id = v_room.dealer_id;
   select * into v_info from hand_info(v_dc);
@@ -449,7 +449,7 @@ begin
   if p_dir not in ('cw','ccw') then raise exception 'Chiều không hợp lệ'; end if;
   if not (v_uid = v_room.dealer_id or is_admin(v_uid)) then raise exception 'Chỉ nhà cái được chọn chiều'; end if;
   if v_room.phase not in ('lobby','finished') then raise exception 'Chỉ đổi chiều khi chưa chia bài'; end if;
-  update room set direction = p_dir, updated_at = now();
+  update room set direction = p_dir, updated_at = now() where true;
 end $$;
 
 -- Cái xét bài TỪNG tụ con
@@ -549,10 +549,10 @@ begin
         values ('dealer_cancel', v_uid, v_room.round_no, 'nhà cái tự huỷ ván', v_el, v_bets);
     end if;
   end if;
-  update seats set in_round = false, status = 'waiting', card_count = 0, revealed = false, result = null, amount = null;
-  update hands set cards = '{}';
-  update room set phase = 'lobby', turn_uid = null, ready_open = false, updated_at = now();
-  update seats set ready = false;
+  update seats set in_round = false, status = 'waiting', card_count = 0, revealed = false, result = null, amount = null where true;
+  update hands set cards = '{}' where true;
+  update room set phase = 'lobby', turn_uid = null, ready_open = false, updated_at = now() where true;
+  update seats set ready = false where true;
 end $$;
 
 -- ---------------------------------------------------------------------
@@ -758,7 +758,7 @@ begin
   if not (auth.uid() = (select dealer_id from room) or is_admin(auth.uid())) then raise exception 'Chỉ nhà cái hoặc admin được đổi thông tin phòng'; end if;
   if p_id !~ '^[A-Za-z0-9_-]{3,20}$' then raise exception 'ID phòng 3–20 ký tự: chữ, số, - hoặc _'; end if;
   if length(p_pass) not between 4 and 30 then raise exception 'Mật khẩu phòng 4–30 ký tự'; end if;
-  update room_access set code = p_id, pass = p_pass;
+  update room_access set code = p_id, pass = p_pass where true;
 end $$;
 
 -- ---------------------------------------------------------------------
