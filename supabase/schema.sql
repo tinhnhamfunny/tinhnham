@@ -13,10 +13,10 @@ create table if not exists profiles(
 
 create table if not exists config(
   id int primary key default 1 check (id = 1),
-  stake bigint not null default 10000,        -- tiền mỗi lượt (VND)
-  mult_xibang int not null default 3,         -- hệ số Xì bàng
-  mult_xidach int not null default 2,         -- hệ số Xì dách
-  mult_ngulinh int not null default 2         -- hệ số Ngũ linh
+  stake bigint not null default 10000,        -- (không dùng: mỗi tụ con tự chọn mức cược trong seats.bet)
+  mult_xibang int not null default 1,         -- hệ số Xì bàng (1 = thắng đúng số tiền cược)
+  mult_xidach int not null default 1,         -- hệ số Xì dách
+  mult_ngulinh int not null default 1         -- hệ số Ngũ linh
 );
 insert into config default values on conflict do nothing;
 
@@ -26,6 +26,12 @@ create table if not exists room(
   phase text not null default 'lobby',
   dealer_id uuid references profiles(id) on delete set null,
   round_no int not null default 0,
+  direction text not null default 'cw',     -- cw = theo chiều kim đồng hồ, ccw = ngược lại (cái chọn)
+  turn_uid uuid,                            -- người đang được rút bài
+  ready_open boolean not null default false, -- cái đã bấm 'Ván mới': chờ nhà con sẵn sàng
+  turn_since timestamptz not null default now(), -- bắt đầu lượt hiện tại (tính giờ)
+  turn_limit int not null default 60,       -- giây tối đa cho mỗi lượt rút bài
+  dealer_limit int not null default 90,     -- giây tối đa cho cái ở bước xét bài
   updated_at timestamptz not null default now()
 );
 insert into room default values on conflict do nothing;
@@ -43,6 +49,9 @@ create table if not exists seats(
   in_round boolean not null default false,
   status text not null default 'waiting',   -- waiting | playing | stayed | bust
   card_count int not null default 0,
+  bet bigint not null default 10000,         -- mức cược do tụ con chọn: 10k..50k
+  ready boolean not null default false,      -- đã bấm sẵn sàng cho ván mới
+  revealed boolean not null default false,   -- đã bị cái xét => lật bài cho mọi người
   result text,                              -- win | lose | push | dealer
   amount bigint
 );
@@ -65,6 +74,15 @@ create table if not exists ledger(
   created_at timestamptz not null default now()
 );
 create index if not exists ledger_round_idx on ledger(round_no desc);
+
+create table if not exists messages(
+  id bigserial primary key,
+  user_id uuid not null references profiles(id) on delete cascade,
+  body text not null,
+  kind text not null default 'chat',      -- chat | nudge | bubble
+  target uuid references profiles(id) on delete cascade,
+  created_at timestamptz not null default now()
+);
 
 -- Số dư theo từng cặp: net > 0 => "other" nợ "user"; net < 0 => "user" nợ "other"
 create or replace view pair_balances with (security_invoker = true) as
@@ -157,40 +175,75 @@ end $$;
 
 create or replace function _advance() returns void
 language plpgsql security definer set search_path = public as $$
-declare v_room room%rowtype;
+declare v_room room%rowtype; v_ring uuid[]; n int; d int; k int; idx int; step int; v_next uuid;
 begin
   select * into v_room from room;
-  if v_room.phase = 'playing' and not exists (
-    select 1 from seats where in_round and status = 'playing' and user_id <> v_room.dealer_id
-  ) then
-    update room set phase = 'dealer', updated_at = now();
+  if v_room.phase <> 'playing' then return; end if;
+  select array_agg(user_id order by joined_at) into v_ring from seats;
+  n := array_length(v_ring, 1);
+  select g.i into d from generate_subscripts(v_ring, 1) as g(i) where v_ring[g.i] = v_room.dealer_id;
+  step := case when v_room.direction = 'ccw' then -1 else 1 end;
+  for k in 1..n-1 loop
+    idx := ((d - 1) + k * step) % n;
+    if idx < 0 then idx := idx + n; end if;
+    idx := idx + 1;
+    if exists (select 1 from seats where user_id = v_ring[idx] and in_round and status = 'playing') then
+      v_next := v_ring[idx]; exit;
+    end if;
+  end loop;
+  if v_next is null then
+    update room set phase = 'dealer', turn_uid = v_room.dealer_id, updated_at = now();
+  else
+    update room set turn_uid = v_next, updated_at = now();
   end if;
 end $$;
 
-create or replace function _settle() returns void
+-- Xét bài MỘT tụ con
+create or replace function _check(p_uid uuid) returns void
 language plpgsql security definer set search_path = public as $$
 declare
-  v_room room%rowtype; v_stake bigint; v_dc int[]; v_dh record; v_ph record; s record;
-  v_res text; v_amt bigint; v_sum bigint := 0;
+  v_room room%rowtype; v_stake bigint; v_dc int[]; v_pc int[]; v_dh record; v_ph record;
+  v_res text; v_amt bigint;
 begin
   select * into v_room from room;
-  select stake into v_stake from config;
+  if exists (select 1 from seats where user_id = p_uid and result is not null) then return; end if;
+  select bet into v_stake from seats where user_id = p_uid;
   select cards into v_dc from hands where user_id = v_room.dealer_id;
+  select cards into v_pc from hands where user_id = p_uid;
   select * into v_dh from hand_info(v_dc);
-  for s in select se.user_id, h.cards from seats se join hands h on h.user_id = se.user_id
-           where se.in_round and se.user_id <> v_room.dealer_id loop
-    select * into v_ph from hand_info(s.cards);
-    if v_ph.score = v_dh.score then v_res := 'push'; v_amt := 0;
-    elsif v_ph.score > v_dh.score then v_res := 'win'; v_amt := v_stake * v_ph.mult;
-    else v_res := 'lose'; v_amt := -v_stake * v_dh.mult; end if;
-    insert into ledger(round_no, dealer_id, player_id, amount, result, player_hand, dealer_hand)
-      values (v_room.round_no, v_room.dealer_id, s.user_id, v_amt, v_res,
-              hand_label(v_ph.htype, v_ph.total), hand_label(v_dh.htype, v_dh.total));
-    update seats set result = v_res, amount = v_amt where user_id = s.user_id;
-    v_sum := v_sum - v_amt;
+  select * into v_ph from hand_info(v_pc);
+  if v_ph.score = v_dh.score then v_res := 'push'; v_amt := 0;
+  elsif v_ph.score > v_dh.score then v_res := 'win'; v_amt := v_stake * v_ph.mult;
+  else v_res := 'lose'; v_amt := -v_stake * v_dh.mult; end if;
+  insert into ledger(round_no, dealer_id, player_id, amount, result, player_hand, dealer_hand)
+    values (v_room.round_no, v_room.dealer_id, p_uid, v_amt, v_res,
+            hand_label(v_ph.htype, v_ph.total), hand_label(v_dh.htype, v_dh.total));
+  update seats set result = v_res, amount = v_amt, revealed = true where user_id = p_uid;
+  update seats set revealed = true where user_id = v_room.dealer_id;
+end $$;
+
+-- Kết thúc ván khi mọi tụ con đã được xét
+create or replace function _finish_if_done() returns void
+language plpgsql security definer set search_path = public as $$
+declare v_room room%rowtype; v_sum bigint;
+begin
+  select * into v_room from room;
+  if exists (select 1 from seats where in_round and user_id <> v_room.dealer_id and result is null) then return; end if;
+  select coalesce(-sum(amount), 0) into v_sum from ledger where round_no = v_room.round_no;
+  update seats set result = 'dealer', amount = v_sum, revealed = true where user_id = v_room.dealer_id;
+  update room set phase = 'finished', turn_uid = null, updated_at = now();
+end $$;
+
+-- Xét hết những tụ con còn lại
+create or replace function _settle() returns void
+language plpgsql security definer set search_path = public as $$
+declare v_room room%rowtype; s record;
+begin
+  select * into v_room from room;
+  for s in select user_id from seats where in_round and user_id <> v_room.dealer_id and result is null loop
+    perform _check(s.user_id);
   end loop;
-  update seats set result = 'dealer', amount = v_sum where user_id = v_room.dealer_id;
-  update room set phase = 'finished', updated_at = now();
+  perform _finish_if_done();
 end $$;
 
 -- ---------------------------------------------------------------------
@@ -208,6 +261,7 @@ language plpgsql security definer set search_path = public as $$
 declare v_uid uuid := auth.uid(); v_room room%rowtype;
 begin
   select * into v_room from room for update;
+  if not is_member(v_uid) then raise exception 'Bạn chưa vào phòng'; end if;
   if not exists (select 1 from profiles where id = v_uid) then raise exception 'Tài khoản chưa có hồ sơ'; end if;
   insert into seats(user_id) values (v_uid) on conflict do nothing;
   insert into hands(user_id) values (v_uid) on conflict do nothing;
@@ -244,6 +298,31 @@ begin
   update room set dealer_id = p_uid, updated_at = now();
 end $$;
 
+create or replace function new_round() returns void
+language plpgsql security definer set search_path = public as $$
+declare v_room room%rowtype;
+begin
+  select * into v_room from room for update;
+  if not (auth.uid() = v_room.dealer_id or is_admin(auth.uid())) then raise exception 'Chỉ nhà cái mới được mở ván mới'; end if;
+  if v_room.phase not in ('lobby','finished') then raise exception 'Ván đang diễn ra'; end if;
+  if (select count(*) from seats) < 2 then raise exception 'Cần ít nhất 2 người trên bàn'; end if;
+  -- xoá bài và kết quả thắng/thua của ván trước (sổ nợ vẫn giữ nguyên)
+  update seats set ready = (user_id = v_room.dealer_id), in_round = false, status = 'waiting', card_count = 0,
+                   revealed = false, result = null, amount = null;
+  update hands set cards = '{}';
+  update room set phase = 'lobby', turn_uid = null, ready_open = true, updated_at = now();
+end $$;
+
+create or replace function set_ready(p_ready boolean default true) returns void
+language plpgsql security definer set search_path = public as $$
+declare v_room room%rowtype;
+begin
+  select * into v_room from room for update;
+  if not v_room.ready_open or v_room.phase not in ('lobby','finished') then raise exception 'Chưa mở ván mới'; end if;
+  if auth.uid() = v_room.dealer_id then raise exception 'Cái không cần bấm sẵn sàng'; end if;
+  update seats set ready = p_ready where user_id = auth.uid();
+end $$;
+
 create or replace function start_round() returns void
 language plpgsql security definer set search_path = public as $$
 declare
@@ -252,6 +331,10 @@ begin
   select * into v_room from room for update;
   if not (v_uid = v_room.dealer_id or is_admin(v_uid)) then raise exception 'Chỉ nhà cái mới được chia bài'; end if;
   if v_room.phase not in ('lobby','finished') then raise exception 'Ván đang diễn ra'; end if;
+  if not v_room.ready_open then raise exception 'Hãy bấm "Ván mới" để mọi người sẵn sàng trước'; end if;
+  if exists (select 1 from seats where user_id <> v_room.dealer_id and not ready) then raise exception 'Còn nhà con chưa bấm sẵn sàng'; end if;
+  update seats set ready = false;
+  update room set ready_open = false;
   select count(*) into n from seats;
   if n < 2 then raise exception 'Cần ít nhất 2 người trên bàn'; end if;
   if not exists (select 1 from seats where user_id = v_room.dealer_id) then raise exception 'Nhà cái chưa ngồi bàn'; end if;
@@ -261,10 +344,11 @@ begin
     c := array[d[n], d[n-1]];
     d := d[1:n-2];
     update hands set cards = c where user_id = s.user_id;
-    update seats set in_round = true, status = 'playing', card_count = 2, result = null, amount = null
+    update seats set in_round = true, status = 'playing', card_count = 2, revealed = false, result = null, amount = null
       where user_id = s.user_id;
   end loop;
   update deck set cards = d where id = 1;
+  update votes set status = 'rejected', closed_at = now() where status = 'open' and kind <> 'dealer_cancel';
   update room set phase = 'playing', round_no = round_no + 1, updated_at = now();
   -- bài đặc biệt
   select cards into v_dc from hands where user_id = v_room.dealer_id;
@@ -288,15 +372,16 @@ declare v_uid uuid := auth.uid(); v_room room%rowtype; v_seat seats%rowtype; v_c
 begin
   select * into v_room from room for update;
   select * into v_seat from seats where user_id = v_uid;
+  if exists (select 1 from votes where status = 'open' and target_uid = v_uid) then raise exception 'Đang bỏ phiếu xử thua bạn'; end if;
   if v_room.phase <> 'playing' or v_seat.user_id is null or not v_seat.in_round
-     or v_seat.status <> 'playing' or v_uid = v_room.dealer_id then
+     or v_seat.status <> 'playing' or v_uid = v_room.dealer_id or v_room.turn_uid is distinct from v_uid then
     raise exception 'Chưa đến lượt bạn';
   end if;
   perform _draw(v_uid);
   select cards into v_cards from hands where user_id = v_uid;
   select * into v_i from hand_info(v_cards);
-  if v_i.htype = 'bust' then update seats set status = 'bust' where user_id = v_uid;
-  elsif array_length(v_cards,1) >= 5 then update seats set status = 'stayed' where user_id = v_uid;
+  -- quắc hay dằn đều hiện là 'stayed' để cả bàn (kể cả cái) không biết trước khi xét bài
+  if v_i.htype = 'bust' or array_length(v_cards,1) >= 5 then update seats set status = 'stayed' where user_id = v_uid;
   end if;
   perform _advance();
 end $$;
@@ -307,8 +392,9 @@ declare v_uid uuid := auth.uid(); v_room room%rowtype; v_seat seats%rowtype; v_c
 begin
   select * into v_room from room for update;
   select * into v_seat from seats where user_id = v_uid;
+  if exists (select 1 from votes where status = 'open' and target_uid = v_uid) then raise exception 'Đang bỏ phiếu xử thua bạn'; end if;
   if v_room.phase <> 'playing' or v_seat.user_id is null or not v_seat.in_round
-     or v_seat.status <> 'playing' or v_uid = v_room.dealer_id then
+     or v_seat.status <> 'playing' or v_uid = v_room.dealer_id or v_room.turn_uid is distinct from v_uid then
     raise exception 'Chưa đến lượt bạn';
   end if;
   select cards into v_cards from hands where user_id = v_uid;
@@ -342,16 +428,337 @@ begin
   perform _settle();
 end $$;
 
--- Huỷ ván đang chơi (không ghi sổ)
-create or replace function reset_round() returns void
+-- Tụ con chọn mức cược (chip 10k–50k) trước khi chia bài
+create or replace function set_bet(p_bet bigint) returns void
 language plpgsql security definer set search_path = public as $$
 declare v_uid uuid := auth.uid(); v_room room%rowtype;
 begin
   select * into v_room from room for update;
+  if v_room.phase not in ('lobby','finished') then raise exception 'Chỉ đổi mức cược khi chưa chia bài'; end if;
+  if p_bet not in (10000,20000,30000,40000,50000) then raise exception 'Mức cược chỉ gồm 10k, 20k, 30k, 40k, 50k'; end if;
+  update seats set bet = p_bet where user_id = v_uid;
+  if not found then raise exception 'Bạn chưa ngồi bàn'; end if;
+end $$;
+
+-- Cái chọn chiều chia/rút bài
+create or replace function set_direction(p_dir text) returns void
+language plpgsql security definer set search_path = public as $$
+declare v_uid uuid := auth.uid(); v_room room%rowtype;
+begin
+  select * into v_room from room for update;
+  if p_dir not in ('cw','ccw') then raise exception 'Chiều không hợp lệ'; end if;
+  if not (v_uid = v_room.dealer_id or is_admin(v_uid)) then raise exception 'Chỉ nhà cái được chọn chiều'; end if;
+  if v_room.phase not in ('lobby','finished') then raise exception 'Chỉ đổi chiều khi chưa chia bài'; end if;
+  update room set direction = p_dir, updated_at = now();
+end $$;
+
+-- Cái xét bài TỪNG tụ con
+create or replace function dealer_check_one(p_uid uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare v_uid uuid := auth.uid(); v_room room%rowtype; v_cards int[]; v_i record;
+begin
+  select * into v_room from room for update;
+  if v_room.phase <> 'dealer' or v_uid <> v_room.dealer_id then raise exception 'Chưa đến lượt nhà cái'; end if;
+  select cards into v_cards from hands where user_id = v_uid;
+  select * into v_i from hand_info(v_cards);
+  if v_i.htype = 'low' then raise exception 'Nhà cái cần ít nhất 16 điểm để xét bài'; end if;
+  if not exists (select 1 from seats where user_id = p_uid and in_round and user_id <> v_uid and result is null) then
+    raise exception 'Người này không cần xét';
+  end if;
+  perform _check(p_uid);
+  perform _finish_if_done();
+end $$;
+
+-- Chat + giục
+create or replace function send_message(p_body text) returns void
+language plpgsql security definer set search_path = public as $$
+declare v_body text := btrim(coalesce(p_body, ''));
+begin
+  if v_body = '' or char_length(v_body) > 300 then raise exception 'Tin nhắn không hợp lệ'; end if;
+  if not exists (select 1 from profiles where id = auth.uid()) then raise exception 'Tài khoản chưa có hồ sơ'; end if;
+  insert into messages(user_id, body) values (auth.uid(), v_body);
+  delete from messages where id < (select max(id) from messages) - 200;
+end $$;
+
+-- Bong bóng câu nói nhanh (chỉ cho chọn trong danh sách có sẵn)
+create or replace function say_bubble(p_text text) returns void
+language plpgsql security definer set search_path = public as $$
+declare v_ok text[] := array['Mời cái xơi 🍽️', 'Oắc rồi, hốt dùm 😭', 'Dằn dơ xíu thử xem sao 😏', 'Cái ơi, nhẹ tay thôi 🙏', 'Hôm nay tui đỏ lắm 🔥', 'Xì dách là chuyện nhỏ 😎', 'Run quá, tay đổ mồ hôi 😰', 'Đừng nhìn tui, tui không gian lận 🙈', 'Cái ăn gian rồi! 🕵️', 'Cho tui xin thêm 1 lá nữa 🥺', 'Bài đẹp quá, tha cho tui đi 😇', 'Ván này ăn đậm nha 💰', 'Hồi hộp quá trời ơi 💓', 'Ai thắng tui đãi trà sữa 🧋', 'Cái xét nhẹ nhàng thôi nha 🥹', 'Quắc rồi hả? Hú hồn 😂', 'Để tui suy nghĩ chút 🤔', 'Mở bài đi, đừng hù tui 👻', 'Tiền bạc là phù du 💸', 'Xin phép được thắng 🙏', 'Tui dằn đây, không run đâu 💪', 'Cái mà quắc là tui cười 3 ngày 🤣', 'Bài này mà thua tui đổi nghề 😤', 'Cho tui mượn may mắn với 🍀'];
+begin
+  if not (p_text = any (v_ok)) then raise exception 'Câu này không có trong danh sách'; end if;
+  if not exists (select 1 from seats where user_id = auth.uid()) then raise exception 'Bạn chưa ngồi bàn'; end if;
+  insert into messages(user_id, body, kind) values (auth.uid(), p_text, 'bubble');
+  delete from messages where id < (select max(id) from messages) - 200;
+end $$;
+
+-- Cái/admin tạo tài khoản người chơi; người chơi tự đổi mật khẩu sau đó
+create or replace function create_player(p_email text, p_name text, p_password text) returns void
+language plpgsql security definer set search_path = public, extensions as $$
+declare v_id uuid := gen_random_uuid(); v_mail text := lower(trim(p_email));
+begin
+  if not (auth.uid() = (select dealer_id from room) or is_admin(auth.uid())) then raise exception 'Chỉ nhà cái hoặc admin được tạo tài khoản'; end if;
+  if v_mail !~ '^[^\s@]+@[^\s@]+\.[^\s@]+$' then raise exception 'Email không hợp lệ'; end if;
+  if length(trim(p_name)) not between 1 and 20 then raise exception 'Tên hiển thị 1–20 ký tự'; end if;
+  if length(p_password) < 8 then raise exception 'Mật khẩu tối thiểu 8 ký tự'; end if;
+  if exists (select 1 from auth.users where lower(email) = v_mail) then raise exception 'Email này đã có tài khoản'; end if;
+  insert into auth.users(instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,
+      raw_app_meta_data, raw_user_meta_data, created_at, updated_at,
+      confirmation_token, recovery_token, email_change, email_change_token_new)
+    values ('00000000-0000-0000-0000-000000000000', v_id, 'authenticated', 'authenticated', v_mail,
+      crypt(p_password, gen_salt('bf')), now(), '{"provider":"email","providers":["email"]}',
+      jsonb_build_object('display_name', trim(p_name)), now(), now(), '', '', '', '');
+  insert into auth.identities(id, user_id, provider_id, identity_data, provider, created_at, updated_at, last_sign_in_at)
+    values (gen_random_uuid(), v_id, v_id::text, jsonb_build_object('sub', v_id::text, 'email', v_mail), 'email', now(), now(), now());
+end $$;
+
+create or replace function change_password(p_old text, p_new text) returns void
+language plpgsql security definer set search_path = public, extensions as $$
+begin
+  if length(p_new) < 8 then raise exception 'Mật khẩu mới tối thiểu 8 ký tự'; end if;
+  if p_new = p_old then raise exception 'Mật khẩu mới phải khác mật khẩu cũ'; end if;
+  if not exists (select 1 from auth.users where id = auth.uid() and encrypted_password = crypt(p_old, encrypted_password)) then
+    raise exception 'Mật khẩu hiện tại không đúng';
+  end if;
+  update auth.users set encrypted_password = crypt(p_new, gen_salt('bf')), updated_at = now() where id = auth.uid();
+end $$;
+
+create or replace function nudge(p_uid uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare v_lines text[] := array['Nhanh đi rồi quát!','Sao lâu quá vậy?','Nghĩ gì mà lâu thế, dằn đi!','Quát rồi mà suy nghĩ cho lâu...','Ngủ gật hả bạn ơi?','Mau lên, tui đói bụng rồi!'];
+begin
+  if not exists (select 1 from profiles where id = auth.uid()) then raise exception 'Tài khoản chưa có hồ sơ'; end if;
+  insert into messages(user_id, body, kind, target)
+    values (auth.uid(), v_lines[1 + floor(random() * array_length(v_lines,1))::int], 'nudge', p_uid);
+end $$;
+
+-- Huỷ ván đang chơi (không ghi sổ)
+create or replace function reset_round() returns void
+language plpgsql security definer set search_path = public as $$
+declare v_uid uuid := auth.uid(); v_room room%rowtype; v_el uuid[]; v_bets jsonb;
+begin
+  select * into v_room from room for update;
   if not (v_uid = v_room.dealer_id or is_admin(v_uid)) then raise exception 'Chỉ nhà cái hoặc admin được huỷ ván'; end if;
-  update seats set in_round = false, status = 'waiting', card_count = 0, result = null, amount = null;
+  update votes set status = 'rejected', closed_at = now() where status = 'open' and kind <> 'dealer_cancel';
+  -- cái tự huỷ ván giữa chừng => hệ thống tự mở phiếu xử cái thua
+  if v_uid = v_room.dealer_id and v_room.phase in ('playing','dealer') then
+    select array_agg(user_id) into v_el from seats where in_round and user_id <> v_uid and result is null;
+    if v_el is not null then
+      select jsonb_object_agg(user_id::text, bet) into v_bets from seats;
+      update votes set status = 'rejected', closed_at = now() where status = 'open';
+      insert into votes(kind, target_uid, round_no, reason, eligible, bets)
+        values ('dealer_cancel', v_uid, v_room.round_no, 'nhà cái tự huỷ ván', v_el, v_bets);
+    end if;
+  end if;
+  update seats set in_round = false, status = 'waiting', card_count = 0, revealed = false, result = null, amount = null;
   update hands set cards = '{}';
-  update room set phase = 'lobby', updated_at = now();
+  update room set phase = 'lobby', turn_uid = null, ready_open = false, updated_at = now();
+  update seats set ready = false;
+end $$;
+
+-- ---------------------------------------------------------------------
+-- Quá giờ & bỏ phiếu xử thua (đồng ý > 50% số người có quyền bầu thì áp dụng)
+-- ---------------------------------------------------------------------
+create table if not exists votes(
+  id bigserial primary key,
+  kind text not null,                 -- player_timeout | dealer_timeout | dealer_cancel
+  target_uid uuid not null,
+  round_no int not null,
+  reason text,
+  eligible uuid[] not null,
+  bets jsonb not null default '{}',
+  voters jsonb not null default '{}',  -- {uid: true/false}
+  status text not null default 'open', -- open | applied | rejected
+  opened_at timestamptz not null default now(),
+  closed_at timestamptz
+);
+
+create or replace function _room_turn_clock() returns trigger language plpgsql as $$
+begin
+  if new.phase is distinct from old.phase or new.turn_uid is distinct from old.turn_uid then new.turn_since := now(); end if;
+  return new;
+end $$;
+drop trigger if exists trg_room_clock on room;
+create trigger trg_room_clock before update on room for each row execute function _room_turn_clock();
+
+create or replace function _vote_apply(p_id bigint) returns void
+language plpgsql security definer set search_path = public as $$
+declare v votes%rowtype; r room%rowtype; s seats%rowtype; u uuid; b bigint;
+begin
+  select * into v from votes where id = p_id for update;
+  select * into r from room for update;
+  if v.kind <> 'dealer_cancel' and v.round_no <> r.round_no then
+    update votes set status = 'rejected', closed_at = now() where id = p_id; return;
+  end if;
+  if v.kind = 'player_timeout' then
+    select * into s from seats where user_id = v.target_uid;
+    if s.user_id is null or not s.in_round or s.result is not null or r.phase <> 'playing' then
+      update votes set status = 'rejected', closed_at = now() where id = p_id; return;
+    end if;
+    b := (v.bets ->> v.target_uid::text)::bigint;
+    insert into ledger(round_no, dealer_id, player_id, amount, result, player_hand, dealer_hand)
+      values (r.round_no, r.dealer_id, v.target_uid, -b, 'lose', 'Quá giờ, bị xử thua', '—');
+    update seats set result = 'lose', amount = -b, status = 'stayed' where user_id = v.target_uid;
+    if r.turn_uid = v.target_uid then perform _advance(); end if;
+  elsif v.kind = 'dealer_timeout' then
+    if r.phase <> 'dealer' then
+      update votes set status = 'rejected', closed_at = now() where id = p_id; return;
+    end if;
+    for s in select * from seats where in_round and user_id <> r.dealer_id and result is null loop
+      b := coalesce((v.bets ->> s.user_id::text)::bigint, s.bet);
+      insert into ledger(round_no, dealer_id, player_id, amount, result, player_hand, dealer_hand)
+        values (r.round_no, r.dealer_id, s.user_id, b, 'win', '—', 'Cái quá giờ, bị xử thua');
+      update seats set result = 'win', amount = b, revealed = true where user_id = s.user_id;
+    end loop;
+    perform _finish_if_done();
+  elsif v.kind = 'dealer_cancel' then
+    foreach u in array v.eligible loop
+      insert into ledger(round_no, dealer_id, player_id, amount, result, player_hand, dealer_hand)
+        values (v.round_no, v.target_uid, u, (v.bets ->> u::text)::bigint, 'win', '—', 'Cái huỷ ván, bị xử thua');
+    end loop;
+  end if;
+  update votes set status = 'applied', closed_at = now() where id = p_id;
+end $$;
+
+create or replace function _vote_eval(p_id bigint) returns void
+language plpgsql security definer set search_path = public as $$
+declare v votes%rowtype; yes int; tot int; n int;
+begin
+  select * into v from votes where id = p_id;
+  select count(*) filter (where value::boolean), count(*) into yes, tot from jsonb_each_text(v.voters);
+  n := array_length(v.eligible, 1);
+  if yes * 2 > n then perform _vote_apply(p_id);
+  elsif (tot - yes) * 2 >= n then update votes set status = 'rejected', closed_at = now() where id = p_id;
+  end if;
+end $$;
+
+create or replace function dealer_skip() returns void
+language plpgsql security definer set search_path = public as $$
+declare v_room room%rowtype;
+begin
+  select * into v_room from room for update;
+  if auth.uid() is distinct from v_room.dealer_id then raise exception 'Chỉ nhà cái được bỏ qua'; end if;
+  if v_room.phase <> 'playing' or v_room.turn_uid is null or v_room.turn_uid = auth.uid() then raise exception 'Không có ai để bỏ qua'; end if;
+  if now() < v_room.turn_since + make_interval(secs => v_room.turn_limit) then raise exception 'Chưa quá giờ'; end if;
+  update seats set status = 'stayed' where user_id = v_room.turn_uid;
+  perform _advance();
+end $$;
+
+create or replace function dealer_forfeit() returns void
+language plpgsql security definer set search_path = public as $$
+declare v_room room%rowtype; v_el uuid[]; v_bets jsonb; v_id bigint;
+begin
+  select * into v_room from room for update;
+  if auth.uid() is distinct from v_room.dealer_id then raise exception 'Chỉ nhà cái được đề nghị xử thua'; end if;
+  if v_room.phase <> 'playing' or v_room.turn_uid is null or v_room.turn_uid = auth.uid() then raise exception 'Không có ai để xử thua'; end if;
+  if now() < v_room.turn_since + make_interval(secs => v_room.turn_limit) then raise exception 'Chưa quá giờ'; end if;
+  if exists (select 1 from votes where status = 'open') then raise exception 'Đang có phiếu bầu khác'; end if;
+  select array_agg(user_id) into v_el from seats where in_round and user_id <> v_room.turn_uid;
+  select jsonb_object_agg(user_id::text, bet) into v_bets from seats;
+  insert into votes(kind, target_uid, round_no, reason, eligible, bets, voters)
+    values ('player_timeout', v_room.turn_uid, v_room.round_no, 'quá giờ rút bài', v_el, v_bets, jsonb_build_object(auth.uid()::text, true))
+    returning id into v_id;
+  perform _vote_eval(v_id);
+end $$;
+
+create or replace function cast_vote(p_vote boolean) returns void
+language plpgsql security definer set search_path = public as $$
+declare v votes%rowtype;
+begin
+  select * into v from votes where status = 'open' order by id desc limit 1 for update;
+  if v.id is null then raise exception 'Không có phiếu bầu nào'; end if;
+  if not (auth.uid() = any (v.eligible)) then raise exception 'Bạn không có quyền bỏ phiếu này'; end if;
+  if v.voters ? auth.uid()::text then raise exception 'Bạn đã bỏ phiếu rồi'; end if;
+  update votes set voters = voters || jsonb_build_object(auth.uid()::text, p_vote) where id = v.id;
+  perform _vote_eval(v.id);
+end $$;
+
+-- Client gọi định kỳ khi nghi ngờ quá giờ: tự mở phiếu xử cái, chốt phiếu hết hạn (45 giây)
+create or replace function tick() returns void
+language plpgsql security definer set search_path = public as $$
+declare v_room room%rowtype; v votes%rowtype; v_el uuid[]; v_bets jsonb; yes int;
+begin
+  if not exists (select 1 from seats where user_id = auth.uid()) then return; end if;
+  select * into v_room from room for update;
+  select * into v from votes where status = 'open' order by id desc limit 1 for update;
+  if v.id is not null and now() > v.opened_at + interval '45 seconds' then
+    select count(*) filter (where value::boolean) into yes from jsonb_each_text(v.voters);
+    if yes * 2 > array_length(v.eligible, 1) then perform _vote_apply(v.id);
+    else update votes set status = 'rejected', closed_at = now() where id = v.id; end if;
+    return;
+  end if;
+  if v.id is null and v_room.phase = 'dealer'
+     and now() >= v_room.turn_since + make_interval(secs => v_room.dealer_limit)
+     and not exists (select 1 from votes where kind = 'dealer_timeout' and round_no = v_room.round_no) then
+    select array_agg(user_id) into v_el from seats where in_round and user_id <> v_room.dealer_id and result is null;
+    select jsonb_object_agg(user_id::text, bet) into v_bets from seats;
+    if v_el is not null then
+      insert into votes(kind, target_uid, round_no, reason, eligible, bets)
+        values ('dealer_timeout', v_room.dealer_id, v_room.round_no, 'nhà cái để chờ quá lâu', v_el, v_bets);
+    end if;
+  end if;
+end $$;
+
+-- ---------------------------------------------------------------------
+-- Phòng chơi có ID + mật khẩu; người chơi tự đăng ký tài khoản (Supabase Auth)
+-- ---------------------------------------------------------------------
+-- Bảng này KHÔNG có policy => client không đọc được; chỉ hàm bên dưới truy cập.
+create table if not exists room_access(
+  id int primary key default 1 check (id = 1),
+  code text not null default 'TINHNHAM',
+  pass text not null default 'doi-mat-khau-nay'   -- ĐỔI ngay trong game (👤 → Phòng chơi) hoặc bằng SQL
+);
+insert into room_access default values on conflict do nothing;
+
+create table if not exists room_members(
+  user_id uuid primary key references profiles(id) on delete cascade,
+  joined_at timestamptz not null default now()
+);
+create table if not exists room_attempts(
+  user_id uuid not null,
+  at timestamptz not null default now()
+);
+-- người đang ngồi bàn từ trước mặc định là thành viên
+insert into room_members(user_id) select user_id from seats on conflict do nothing;
+
+create or replace function is_member(p_uid uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select p_uid is not null and (exists (select 1 from room_members where user_id = p_uid) or is_admin(p_uid))
+$$;
+
+create or replace function room_status() returns boolean
+language sql stable security definer set search_path = public as $$ select is_member(auth.uid()) $$;
+
+create or replace function enter_room(p_id text, p_pass text) returns void
+language plpgsql security definer set search_path = public as $$
+declare v_uid uuid := auth.uid(); v_ra room_access%rowtype;
+begin
+  if v_uid is null then raise exception 'Chưa đăng nhập'; end if;
+  delete from room_attempts where at < now() - interval '10 minutes';
+  if (select count(*) from room_attempts where user_id = v_uid) >= 5 then
+    raise exception 'Nhập sai quá nhiều lần, đợi vài phút rồi thử lại';
+  end if;
+  select * into v_ra from room_access;
+  if lower(trim(p_id)) <> lower(v_ra.code) or p_pass <> v_ra.pass then
+    insert into room_attempts(user_id) values (v_uid);
+    raise exception 'ID phòng hoặc mật khẩu phòng không đúng';
+  end if;
+  insert into room_members(user_id) values (v_uid) on conflict do nothing;
+end $$;
+
+create or replace function get_room_access() returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not (auth.uid() = (select dealer_id from room) or is_admin(auth.uid())) then raise exception 'Chỉ nhà cái hoặc admin được xem'; end if;
+  return (select jsonb_build_object('id', code, 'password', pass) from room_access);
+end $$;
+
+create or replace function set_room_access(p_id text, p_pass text) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not (auth.uid() = (select dealer_id from room) or is_admin(auth.uid())) then raise exception 'Chỉ nhà cái hoặc admin được đổi thông tin phòng'; end if;
+  if p_id !~ '^[A-Za-z0-9_-]{3,20}$' then raise exception 'ID phòng 3–20 ký tự: chữ, số, - hoặc _'; end if;
+  if length(p_pass) not between 4 and 30 then raise exception 'Mật khẩu phòng 4–30 ký tự'; end if;
+  update room_access set code = p_id, pass = p_pass;
 end $$;
 
 -- ---------------------------------------------------------------------
@@ -364,18 +771,25 @@ alter table deck     enable row level security;
 alter table seats    enable row level security;
 alter table hands    enable row level security;
 alter table ledger   enable row level security;
+alter table messages enable row level security;
+alter table votes    enable row level security;
+alter table room_access   enable row level security;
+alter table room_members  enable row level security;
+alter table room_attempts enable row level security;
 
-drop policy if exists p_profiles on profiles; create policy p_profiles on profiles for select to authenticated using (true);
-drop policy if exists p_config on config;     create policy p_config   on config   for select to authenticated using (true);
-drop policy if exists p_room on room;         create policy p_room     on room     for select to authenticated using (true);
-drop policy if exists p_seats on seats;       create policy p_seats    on seats    for select to authenticated using (true);
-drop policy if exists p_ledger on ledger;     create policy p_ledger   on ledger   for select to authenticated using (true);
+drop policy if exists p_profiles on profiles; create policy p_profiles on profiles for select to authenticated using (id = auth.uid() or is_member(auth.uid()));
+drop policy if exists p_config on config; create policy p_config on config for select to authenticated using (is_member(auth.uid()));
+drop policy if exists p_room on room; create policy p_room on room for select to authenticated using (is_member(auth.uid()));
+drop policy if exists p_seats on seats; create policy p_seats on seats for select to authenticated using (is_member(auth.uid()));
+drop policy if exists p_ledger on ledger; create policy p_ledger on ledger for select to authenticated using (is_member(auth.uid()));
+drop policy if exists p_votes on votes; create policy p_votes on votes for select to authenticated using (is_member(auth.uid()));
+drop policy if exists p_messages on messages; create policy p_messages on messages for select to authenticated using (is_member(auth.uid()));
 drop policy if exists p_hands on hands;
 create policy p_hands on hands for select to authenticated
-  using (user_id = auth.uid() or exists (select 1 from room where phase = 'finished'));
+  using (is_member(auth.uid()) and (user_id = auth.uid() or exists (select 1 from seats s where s.user_id = hands.user_id and s.revealed)));
 
 revoke all on all tables in schema public from anon, authenticated;
-grant select on profiles, config, room, seats, hands, ledger, pair_balances, dealer_revenue to authenticated;
+grant select on profiles, config, room, seats, hands, ledger, messages, votes, pair_balances, dealer_revenue to authenticated;
 
 do $$
 declare f record;
@@ -384,10 +798,10 @@ begin
            join pg_namespace n on n.oid = p.pronamespace
            where n.nspname = 'public' and p.proname in
            ('set_avatar','join_room','leave_room','set_dealer','start_round','player_hit','player_stay',
-            'dealer_hit','dealer_check','reset_round','_draw','_advance','_settle','handle_new_user','is_admin') loop
+            'dealer_hit','dealer_check','dealer_check_one','set_direction','set_bet','send_message','say_bubble','nudge','reset_round','new_round','set_ready','dealer_skip','dealer_forfeit','cast_vote','tick','create_player','change_password','room_status','enter_room','get_room_access','set_room_access','is_member','_vote_apply','_vote_eval','_draw','_advance','_settle','_check','_finish_if_done','handle_new_user','is_admin') loop
     execute format('revoke all on function %s from public, anon, authenticated', f.sig);
     if f.proname in ('set_avatar','join_room','leave_room','set_dealer','start_round','player_hit',
-                     'player_stay','dealer_hit','dealer_check','reset_round') then
+                     'player_stay','dealer_hit','dealer_check','dealer_check_one','set_direction','set_bet','send_message','say_bubble','nudge','reset_round','new_round','set_ready','dealer_skip','dealer_forfeit','cast_vote','tick','create_player','change_password','room_status','enter_room','get_room_access','set_room_access','is_member') then
       execute format('grant execute on function %s to authenticated', f.sig);
     end if;
   end loop;
@@ -400,6 +814,8 @@ do $$ begin
   begin alter publication supabase_realtime add table hands;  exception when others then null; end;
   begin alter publication supabase_realtime add table ledger; exception when others then null; end;
   begin alter publication supabase_realtime add table profiles; exception when others then null; end;
+  begin alter publication supabase_realtime add table messages; exception when others then null; end;
+  begin alter publication supabase_realtime add table votes; exception when others then null; end;
 end $$;
 
 -- Cấp quyền admin cho 1 tài khoản (sửa email rồi chạy):

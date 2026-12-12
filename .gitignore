@@ -1,0 +1,4 @@
+local/data.json
+local/users.json
+node_modules/
+local/room-access.txt
