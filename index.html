@@ -1121,7 +1121,8 @@ function updateButtons(){
   $('#stayBtn').textContent=dTurn?'Xét tất cả':'Dằn';
   const hand=S.hands[me]||[],h=hand.length?info(hand):{t:'low',total:0};
   $('#hitBtn').disabled=busy||hand.length>=5||h.t==='bust';
-  $('#stayBtn').disabled=busy||h.t==='low'||h.t==='bust';
+  $('#stayBtn').disabled=busy||h.t==='low'||(dTurn&&h.t==='bust');
+  if(myTurn&&h.t==='bust')$('#stayBtn').textContent='Dằn (đã quắc)';
   show('#passWrap',!!ms&&lob&&(isDealer||admin)&&S.seats.length>1);
   $('#passSel').innerHTML=S.seats.filter(x=>x.user_id!==R.dealer_id).map(x=>`<option value="${x.user_id}">${esc(S.profiles[x.user_id]?.display_name||'?')}</option>`).join('');
   const showBet=!!ms&&lob&&!isDealer;

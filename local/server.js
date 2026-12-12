@@ -241,15 +241,18 @@ const A = {
     if (openVote() && openVote().target_uid === u) fail('Đang bỏ phiếu xử thua bạn');
     const s = seatOf(u);
     if (R().phase !== 'playing' || !s || !s.in_round || s.status !== 'playing' || u === R().dealer_id || R().turn_uid !== u) fail('Chưa đến lượt bạn');
+    if (hand(db.hands[u]).t === 'bust') fail('Bạn đã quắc, không được rút thêm – hãy bấm Dằn');
+    if (db.hands[u].length >= 5) fail('Đã đủ 5 lá, không rút thêm được');
     draw(u); const h = hand(db.hands[u]);
-    if (h.t === 'bust' || db.hands[u].length >= 5) s.status = 'stayed'; // quắc cũng hiện 'dằn' để không lộ bài trước khi xét
+    if (h.t === 'bust') return touch();            // quắc: không rút nữa, tự bấm Dằn (không lộ cho người khác vì vẫn là 'đang rút')
+    if (db.hands[u].length >= 5) s.status = 'stayed';
     advance();
   },
   player_stay(u) {
     if (openVote() && openVote().target_uid === u) fail('Đang bỏ phiếu xử thua bạn');
     const s = seatOf(u);
     if (R().phase !== 'playing' || !s || !s.in_round || s.status !== 'playing' || u === R().dealer_id || R().turn_uid !== u) fail('Chưa đến lượt bạn');
-    if (['low', 'bust'].includes(hand(db.hands[u]).t)) fail('Cần ít nhất 16 điểm mới được dằn');
+    if (hand(db.hands[u]).t === 'low') fail('Cần ít nhất 16 điểm mới được dằn');
     s.status = 'stayed'; advance();
   },
   dealer_hit(u) {

@@ -402,11 +402,16 @@ begin
      or v_seat.status <> 'playing' or v_uid = v_room.dealer_id or v_room.turn_uid is distinct from v_uid then
     raise exception 'Chưa đến lượt bạn';
   end if;
+  select cards into v_cards from hands where user_id = v_uid;
+  select * into v_i from hand_info(v_cards);
+  if v_i.htype = 'bust' then raise exception 'Bạn đã quắc, không được rút thêm – hãy bấm Dằn'; end if;
+  if array_length(v_cards,1) >= 5 then raise exception 'Đã đủ 5 lá, không rút thêm được'; end if;
   perform _draw(v_uid);
   select cards into v_cards from hands where user_id = v_uid;
   select * into v_i from hand_info(v_cards);
-  -- quắc hay dằn đều hiện là 'stayed' để cả bàn (kể cả cái) không biết trước khi xét bài
-  if v_i.htype = 'bust' or array_length(v_cards,1) >= 5 then update seats set status = 'stayed' where user_id = v_uid;
+  -- quắc: vẫn là 'đang rút' (người khác không biết), người chơi phải tự bấm Dằn
+  if v_i.htype = 'bust' then return; end if;
+  if array_length(v_cards,1) >= 5 then update seats set status = 'stayed' where user_id = v_uid;
   end if;
   perform _advance();
 end $$;
@@ -424,7 +429,7 @@ begin
   end if;
   select cards into v_cards from hands where user_id = v_uid;
   select * into v_i from hand_info(v_cards);
-  if v_i.htype in ('low','bust') then raise exception 'Cần ít nhất 16 điểm mới được dằn'; end if;
+  if v_i.htype = 'low' then raise exception 'Cần ít nhất 16 điểm mới được dằn'; end if;
   update seats set status = 'stayed' where user_id = v_uid;
   perform _advance();
 end $$;
