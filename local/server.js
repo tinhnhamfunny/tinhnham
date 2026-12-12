@@ -244,9 +244,7 @@ const A = {
     if (hand(db.hands[u]).t === 'bust') fail('Bạn đã quắc, không được rút thêm – hãy bấm Dằn');
     if (db.hands[u].length >= 5) fail('Đã đủ 5 lá, không rút thêm được');
     draw(u); const h = hand(db.hands[u]);
-    if (h.t === 'bust') return touch();            // quắc: không rút nữa, tự bấm Dằn (không lộ cho người khác vì vẫn là 'đang rút')
-    if (db.hands[u].length >= 5) s.status = 'stayed';
-    advance();
+    return touch();   // quắc hoặc đủ 5 lá: không rút nữa, người chơi tự bấm Dằn (người khác vẫn thấy 'đang rút')
   },
   player_stay(u) {
     if (openVote() && openVote().target_uid === u) fail('Đang bỏ phiếu xử thua bạn');

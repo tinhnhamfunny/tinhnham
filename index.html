@@ -963,6 +963,12 @@ function applyBubbles(){
 }
 setInterval(()=>{if(S.room){applyBubbles();updateTimers();renderVote()}},1000);
 let lastTick=0;
+// chỉ cho cái bỏ qua / xử thua khi người đang rút đã quá giờ và chưa có phiếu nào đang mở
+function turnLate(){
+  const R=S.room;if(!R||!R.turn_since)return false;
+  const v=S.vote&&S.vote.status==='open';
+  return !v&&(Date.now()-new Date(R.turn_since).getTime())/1000>=(R.turn_limit||60);
+}
 function updateTimers(){
   const R=S.room;if(!R)return;const tl=$('#timerLine'),isDealer=me===R.dealer_id;
   const since=R.turn_since?new Date(R.turn_since).getTime():0,el=since?(Date.now()-since)/1000:0;
@@ -975,8 +981,8 @@ function updateTimers(){
     tl.textContent=innerWidth<700?(left>0?`⏳ ${left}s`:`⏰ +${-left}s`):(left>0?`⏳ ${who} còn ${left}s`:`⏰ ${who} đã quá giờ ${-left}s`);
   }
   const sk=$('#skipBtn'),ff=$('#forfeitBtn');
-  if(!sk.hidden){const left=Math.ceil((R.turn_limit||60)-el);const ok=left<=0&&!v;
-    sk.disabled=!ok;ff.disabled=!ok;sk.textContent=ok?'⏭️ Bỏ qua':`⏭️ Bỏ qua (${Math.max(left,0)}s)`;ff.textContent=ok?'⚖️ Xử thua':`⚖️ Xử thua (${Math.max(left,0)}s)`}
+  const dOn=!!myseat()&&isDealer&&R.phase==='playing'&&R.turn_uid&&R.turn_uid!==me,late=dOn&&turnLate();
+  sk.hidden=ff.hidden=!late;if(late){sk.disabled=ff.disabled=false}
   // nhờ máy chủ xử lý: cái để chờ quá lâu → tự mở phiếu; phiếu hết hạn → chốt
   const now=Date.now();
   if(myseat()&&now-lastTick>8000){
@@ -1138,8 +1144,8 @@ function updateButtons(){
   show('#dirBtn',!!ms&&lob&&(isDealer||admin));
   $('#dirBtn').textContent=R.direction==='ccw'?'↺ Chiều: ngược kim đồng hồ':'↻ Chiều: theo kim đồng hồ';
   show('#resetBtn',!!ms&&(isDealer||admin)&&(R.phase==='playing'||R.phase==='dealer'));
-  show('#skipBtn',!!ms&&isDealer&&R.phase==='playing'&&R.turn_uid&&R.turn_uid!==me);
-  show('#forfeitBtn',!!ms&&isDealer&&R.phase==='playing'&&R.turn_uid&&R.turn_uid!==me);
+  show('#skipBtn',!!ms&&isDealer&&R.phase==='playing'&&R.turn_uid&&R.turn_uid!==me&&turnLate());
+  show('#forfeitBtn',!!ms&&isDealer&&R.phase==='playing'&&R.turn_uid&&R.turn_uid!==me&&turnLate());
   updateTimers();renderVote();
   show('#micBtn',!voice.on);show('#muteBtn',voice.on);show('#leaveVoiceBtn',voice.on);
 }

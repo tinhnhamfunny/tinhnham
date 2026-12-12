@@ -409,11 +409,8 @@ begin
   perform _draw(v_uid);
   select cards into v_cards from hands where user_id = v_uid;
   select * into v_i from hand_info(v_cards);
-  -- quắc: vẫn là 'đang rút' (người khác không biết), người chơi phải tự bấm Dằn
-  if v_i.htype = 'bust' then return; end if;
-  if array_length(v_cards,1) >= 5 then update seats set status = 'stayed' where user_id = v_uid;
-  end if;
-  perform _advance();
+  -- quắc hoặc đủ 5 lá: vẫn là 'đang rút' (người khác không biết), người chơi phải tự bấm Dằn
+  update room set updated_at = now() where true;
 end $$;
 
 create or replace function player_stay() returns void
