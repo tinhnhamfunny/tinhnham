@@ -165,9 +165,16 @@ function expireVotes() {
 }
 const isAdmin = u => !!(db.profiles[u] && db.profiles[u].is_admin);
 const isMember = u => !!db.members[u] || isAdmin(u);
-const OPEN_FNS = ['room_status', 'enter_room', 'change_password', 'new_recovery_code', 'set_avatar'];
+const OPEN_FNS = ['admin_list_users', 'admin_delete_user', 'room_status', 'enter_room', 'change_password', 'new_recovery_code', 'set_avatar', 'set_display_name'];
 const A = {
   set_avatar(u, a) { if (!a.p_avatar || [...a.p_avatar].length > 8) fail('Avatar không hợp lệ'); db.profiles[u].avatar = a.p_avatar; },
+  set_display_name(u, a) {
+    const n = String(a.p_name || '').replace(/\s+/g, ' ').trim();
+    if (n.length < 1 || n.length > 20) fail('Tên hiển thị dài 1–20 ký tự');
+    db.profiles[u].display_name = n;
+    const us = users.find(x => x.id === u); if (us) { us.display_name = n; saveUsers(); }
+    touch();
+  },
   join_room(u) {
     if (!seatOf(u)) db.seats.push({ user_id: u, joined_at: new Date().toISOString(), in_round: false, status: 'waiting', card_count: 0, bet: 10000, revealed: false, result: null, amount: null, ready: false });
     db.hands[u] = db.hands[u] || [];
@@ -190,7 +197,7 @@ const A = {
     if (!(u === R().dealer_id || isAdmin(u))) fail('Chỉ nhà cái mới được mở ván mới');
     if (!['lobby', 'finished'].includes(R().phase)) fail('Ván đang diễn ra');
     if (db.seats.length < 2) fail('Cần ít nhất 2 người trên bàn');
-    db.seats.forEach(s => { Object.assign(s, { ready: s.user_id === R().dealer_id, in_round: false, status: 'waiting', card_count: 0, revealed: false, result: null, amount: null }); });
+    db.seats.forEach(s => { Object.assign(s, { sitout: false, ready: s.user_id === R().dealer_id, in_round: false, status: 'waiting', card_count: 0, revealed: false, result: null, amount: null }); });
     for (const k in db.hands) db.hands[k] = [];   // xoá bài và kết quả thắng/thua ván trước
     R().phase = 'lobby'; R().turn_uid = null; R().ready_open = true; touch();
   },
@@ -198,7 +205,15 @@ const A = {
     const s = seatOf(u);
     if (!s || !R().ready_open || !['lobby', 'finished'].includes(R().phase)) fail('Chưa mở ván mới');
     if (u === R().dealer_id) fail('Cái không cần bấm sẵn sàng');
-    s.ready = a.p_ready !== false;
+    s.ready = a.p_ready !== false; if (s.ready) s.sitout = false;
+  },
+  skip_unready(u, a) {
+    if (!(u === R().dealer_id || isAdmin(u))) fail('Chỉ nhà cái mới được bỏ qua nhà con');
+    if (!R().ready_open || !['lobby', 'finished'].includes(R().phase)) fail('Chưa mở ván mới');
+    const s = seatOf(a.p_uid);
+    if (!s || s.user_id === R().dealer_id) fail('Không bỏ qua được người này');
+    if (s.ready) fail('Người này đã sẵn sàng');
+    s.ready = true; s.sitout = true; touch();
   },
   start_round(u) {
     if (!(u === R().dealer_id || isAdmin(u))) fail('Chỉ nhà cái mới được chia bài');
@@ -209,7 +224,9 @@ const A = {
     if (!seatOf(R().dealer_id)) fail('Nhà cái chưa ngồi bàn');
     db.deck = [...Array(52).keys()];
     for (let i = 51; i > 0; i--) { const j = crypto.randomInt(i + 1); [db.deck[i], db.deck[j]] = [db.deck[j], db.deck[i]]; }
+    if (db.seats.filter(s => !s.sitout).length < 2) fail('Cần ít nhất 1 nhà con tham gia ván này');
     for (const s of db.seats) {
+      if (s.sitout) { db.hands[s.user_id] = []; Object.assign(s, { in_round: false, status: 'waiting', card_count: 0, revealed: false, result: null, amount: null }); continue; }
       db.hands[s.user_id] = [db.deck.pop(), db.deck.pop()];
       Object.assign(s, { in_round: true, status: 'playing', card_count: 2, revealed: false, result: null, amount: null });
     }
@@ -263,6 +280,27 @@ const A = {
     if (tooMany(key)) fail('Nhập sai quá nhiều lần, đợi vài phút rồi thử lại');
     if (String(a.p_id || '').trim().toLowerCase() !== db.roomAccess.id.toLowerCase() || String(a.p_pass || '') !== db.roomAccess.password) { failed(key); fail('ID phòng hoặc mật khẩu phòng không đúng'); }
     db.members[u] = true;
+  },
+  admin_list_users(u) {
+    if (!isAdmin(u)) fail('Chỉ admin được quản lý tài khoản');
+    return { ret: users.map(x => ({ id: x.id, name: db.profiles[x.id] ? db.profiles[x.id].display_name : x.display_name, login: x.username || x.email, is_admin: !!x.is_admin })) };
+  },
+  admin_delete_user(u, a) {
+    if (!isAdmin(u)) fail('Chỉ admin được xóa tài khoản');
+    const id = a.p_uid, t = users.find(x => x.id === id);
+    if (!t) fail('Không tìm thấy tài khoản');
+    if (id === u) fail('Không thể tự xóa tài khoản của mình');
+    if (t.is_admin) fail('Không xóa được tài khoản admin');
+    const s = seatOf(id);
+    if (s && s.in_round && ['playing', 'dealer'].includes(R().phase)) fail('Đang giữa ván, chưa thể xóa người này');
+    users.splice(users.indexOf(t), 1); saveUsers();
+    delete db.profiles[id]; delete db.hands[id]; delete db.members[id];
+    db.seats = db.seats.filter(x => x.user_id !== id);
+    db.ledger = db.ledger.filter(l => l.dealer_id !== id && l.player_id !== id);
+    for (const k in db.tokens) if (db.tokens[k] === id) delete db.tokens[k];
+    if (R().dealer_id === id) R().dealer_id = db.seats[0] ? db.seats[0].user_id : null;
+    if (!db.seats.length) { R().phase = 'lobby'; R().ready_open = false; }
+    touch();
   },
   get_room_access(u) {
     if (!(u === R().dealer_id || isAdmin(u))) fail('Chỉ nhà cái hoặc admin được xem');
