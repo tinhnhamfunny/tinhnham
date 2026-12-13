@@ -84,76 +84,9 @@ const touch = () => {
   if (db.turnKey !== k) { db.turnKey = k; db.room.turn_since = db.room.updated_at; }
   db.room.turn_limit = TURN_LIMIT; db.room.dealer_limit = DEALER_LIMIT;
 };
-function shuffleInPlace(a) {
-  for (let i = a.length - 1; i > 0; i--) { const j = crypto.randomInt(i + 1); [a[i], a[j]] = [a[j], a[i]]; }
-}
-function beginAdminLuck() {
-  const playing = db.seats.some(s => !s.sitout && isAdmin(s.user_id));
-  if (!playing) { db.roundAdminLucky = false; return; }
-  db.luckSeq = (db.luckSeq || 0) + 1;
-  db.roundAdminLucky = (db.luckSeq % 6) !== 0; // 5 ván hên, 1 ván thường (có thể thua)
-}
-function startScore(a, b) {
-  const h = hand([a, b]);
-  if (h.t === 'xibang' || h.t === 'xidach') return h.score;
-  if (h.t === 'low') return h.total;
-  return 100 + h.total;
-}
-function drawScore(cur, card) {
-  const h = hand([...cur, card]);
-  if (h.t === 'bust') return -80 - Math.min(h.total, 40);
-  if (h.t === 'xibang' || h.t === 'xidach') return h.score;
-  if (h.t === 'ngulinh') return 820 - h.total;
-  if (h.t === 'low') return h.total;
-  return 100 + h.total;
-}
-function takeFromDeck(i) {
-  return db.deck.splice(i, 1)[0];
-}
-function takeCard(u) {
-  if (!db.deck.length) fail('Hết bài');
-  if (!isAdmin(u) || !db.roundAdminLucky || db.deck.length === 1) return db.deck.pop();
-  const cur = db.hands[u] || [];
-  const ranked = db.deck.map((c, i) => ({ i, sc: drawScore(cur, c) }));
-  ranked.sort((a, b) => b.sc - a.sc);
-  const safe = ranked.filter(x => x.sc >= 0);
-  const src = safe.length ? safe : ranked;
-  const top = src.slice(0, Math.max(1, Math.min(6, Math.ceil(src.length * 0.3))));
-  const pick = top[crypto.randomInt(top.length)];
-  return takeFromDeck(pick.i);
-}
-function blessAdminStart() {
-  if (!db.roundAdminLucky) return;
-  for (const s of db.seats) {
-    if (!s.in_round || !isAdmin(s.user_id)) continue;
-    const pool = db.hands[s.user_id].concat(db.deck);
-    const pairs = [];
-    for (let i = 0; i < pool.length; i++) {
-      for (let j = i + 1; j < pool.length; j++) {
-        pairs.push({ i, j, sc: startScore(pool[i], pool[j]), t: hand([pool[i], pool[j]]).t, total: hand([pool[i], pool[j]]).total });
-      }
-    }
-    const special = pairs.filter(p => p.t === 'xidach' || p.t === 'xibang');
-    const t20 = pairs.filter(p => p.t === 'normal' && p.total >= 20);
-    const t18 = pairs.filter(p => p.t === 'normal' && p.total >= 18);
-    const t16 = pairs.filter(p => p.t === 'normal' && p.total >= 16);
-    const pickN = (arr, n) => arr[crypto.randomInt(Math.min(n, arr.length))];
-    const roll = crypto.randomInt(100);
-    let chosen = null;
-    if (roll < 10 && special.length) chosen = pickN(special, 4);
-    else if (roll < 40 && t20.length) chosen = pickN(t20, 8);
-    else if (roll < 78 && t18.length) chosen = pickN(t18, 12);
-    else if (t16.length) chosen = pickN(t16, 16);
-    else { pairs.sort((a, b) => b.sc - a.sc); chosen = pairs[0]; }
-    db.hands[s.user_id] = [pool[chosen.i], pool[chosen.j]];
-    const skip = new Set([chosen.i, chosen.j]);
-    db.deck = pool.filter((_, k) => !skip.has(k));
-    shuffleInPlace(db.deck);
-  }
-}
 function draw(u) {
   if (!db.deck.length) fail('Hết bài');
-  const x = takeCard(u); db.hands[u].push(x); seatOf(u).card_count++; return x;
+  const x = db.deck.pop(); db.hands[u].push(x); seatOf(u).card_count++; return x;
 }
 function advance() {
   if (R().phase !== 'playing') return;
@@ -290,15 +223,13 @@ const A = {
     if (db.seats.some(s => s.user_id !== R().dealer_id && !s.ready)) fail('Còn nhà con chưa bấm sẵn sàng');
     if (!seatOf(R().dealer_id)) fail('Nhà cái chưa ngồi bàn');
     db.deck = [...Array(52).keys()];
-    shuffleInPlace(db.deck);
+    for (let i = 51; i > 0; i--) { const j = crypto.randomInt(i + 1); [db.deck[i], db.deck[j]] = [db.deck[j], db.deck[i]]; }
     if (db.seats.filter(s => !s.sitout).length < 2) fail('Cần ít nhất 1 nhà con tham gia ván này');
-    beginAdminLuck();
     for (const s of db.seats) {
       if (s.sitout) { db.hands[s.user_id] = []; Object.assign(s, { in_round: false, status: 'waiting', card_count: 0, revealed: false, result: null, amount: null }); continue; }
       db.hands[s.user_id] = [db.deck.pop(), db.deck.pop()];
       Object.assign(s, { in_round: true, status: 'playing', card_count: 2, revealed: false, result: null, amount: null });
     }
-    blessAdminStart();
     if (openVote() && openVote().kind !== 'dealer_cancel') closeVote('rejected');
     R().ready_open = false; db.seats.forEach(s => { s.ready = false; });
     R().phase = 'playing'; R().round_no++; touch();

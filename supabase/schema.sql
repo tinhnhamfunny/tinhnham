@@ -39,13 +39,9 @@ insert into room default values on conflict do nothing;
 -- bộ bài: KHÔNG có policy nào => client không đọc được
 create table if not exists deck(
   id int primary key default 1 check (id = 1),
-  cards int[] not null default '{}',
-  luck_seq int not null default 0,
-  round_lucky boolean not null default false
+  cards int[] not null default '{}'
 );
 insert into deck default values on conflict do nothing;
-alter table deck add column if not exists luck_seq int not null default 0;
-alter table deck add column if not exists round_lucky boolean not null default false;
 
 create table if not exists seats(
   user_id uuid primary key references profiles(id) on delete cascade,
@@ -165,122 +161,15 @@ create or replace function is_admin(u uuid) returns boolean language sql stable 
 -- ---------------------------------------------------------------------
 -- Hàm nội bộ (client không gọi được)
 -- ---------------------------------------------------------------------
-create or replace function _draw_score(cur int[], card int) returns int
-language plpgsql stable security definer set search_path = public as $$
-declare v record;
-begin
-  select * into v from hand_info(coalesce(cur, '{}') || card);
-  if v.htype = 'bust' then return -80 - least(v.total, 40); end if;
-  if v.htype in ('xibang','xidach') then return v.score; end if;
-  if v.htype = 'ngulinh' then return 820 - v.total; end if;
-  if v.htype = 'low' then return v.total; end if;
-  return 100 + v.total;
-end $$;
-
-create or replace function _begin_admin_luck() returns void
-language plpgsql security definer set search_path = public as $$
-begin
-  if exists (select 1 from seats s join profiles p on p.id = s.user_id where not s.sitout and p.is_admin) then
-    update deck set luck_seq = luck_seq + 1, round_lucky = ((luck_seq + 1) % 6 <> 0) where id = 1;
-  else
-    update deck set round_lucky = false where id = 1;
-  end if;
-end $$;
-
-create or replace function _bless_admin_start() returns void
-language plpgsql security definer set search_path = public as $$
-declare
-  s record; d int[]; pool int[]; n int; roll int; vi int; vj int; c1 int; c2 int;
-begin
-  if not coalesce((select round_lucky from deck where id = 1), false) then return; end if;
-  select cards into d from deck where id = 1 for update;
-  for s in
-    select se.user_id, h.cards
-    from seats se
-    join hands h on h.user_id = se.user_id
-    join profiles p on p.id = se.user_id
-    where se.in_round and p.is_admin
-  loop
-    pool := coalesce(s.cards, '{}') || coalesce(d, '{}');
-    n := coalesce(array_length(pool, 1), 0);
-    if n < 2 then continue; end if;
-    roll := floor(random() * 100)::int;
-    select i, j into vi, vj from (
-      select i, j, hi.htype, hi.total,
-        case
-          when hi.htype in ('xidach','xibang') then 1
-          when hi.htype = 'normal' and hi.total >= 20 then 2
-          when hi.htype = 'normal' and hi.total >= 18 then 3
-          when hi.htype = 'normal' and hi.total >= 16 then 4
-          else 9
-        end as band
-      from generate_series(1, n) i
-      join generate_series(1, n) j on j > i
-      cross join lateral hand_info(array[pool[i], pool[j]]) hi
-    ) t
-    where (roll < 10 and band = 1)
-       or (roll < 40 and band = 2)
-       or (roll < 78 and band = 3)
-       or band = 4
-    order by
-      case
-        when roll < 10 and band = 1 then 0
-        when roll < 40 and band = 2 then 1
-        when roll < 78 and band = 3 then 2
-        when band = 4 then 3
-        else 9
-      end, random()
-    limit 1;
-    if vi is null then
-      select i, j into vi, vj from generate_series(1, n) i
-      join generate_series(1, n) j on j > i
-      order by _draw_score('{}', pool[i]) + _draw_score(array[pool[i]], pool[j]) desc
-      limit 1;
-    end if;
-    c1 := pool[vi]; c2 := pool[vj];
-    update hands set cards = array[c1, c2] where user_id = s.user_id;
-    select array_agg(pool[k] order by random()) into d
-    from generate_series(1, n) k where k not in (vi, vj);
-  end loop;
-  update deck set cards = coalesce(d, '{}') where id = 1;
-end $$;
-
 create or replace function _draw(p_uid uuid) returns int
 language plpgsql security definer set search_path = public as $$
-declare d int[]; x int; n int; cur int[]; v_lucky boolean; idx int;
+declare d int[]; x int; n int;
 begin
-  select cards, round_lucky into d, v_lucky from deck where id = 1 for update;
+  select cards into d from deck where id = 1 for update;
   n := coalesce(array_length(d,1), 0);
   if n = 0 then raise exception 'Hết bài'; end if;
-  select cards into cur from hands where user_id = p_uid;
-  if not is_admin(p_uid) or not coalesce(v_lucky, false) or n = 1 then
-    idx := n;
-  else
-    select ord into idx from (
-      select ord, sc, row_number() over (order by sc desc) rn, count(*) over () cnt
-      from (
-        select ord, _draw_score(cur, card) as sc
-        from unnest(d) with ordinality as t(card, ord)
-      ) x
-      where sc >= 0
-    ) y
-    where rn <= greatest(1, least(6, ceil(cnt * 0.3)))
-    order by random() limit 1;
-    if idx is null then
-      select ord into idx from (
-        select ord, sc, row_number() over (order by sc desc) rn, count(*) over () cnt
-        from (
-          select ord, _draw_score(cur, card) as sc
-          from unnest(d) with ordinality as t(card, ord)
-        ) x
-      ) y
-      where rn <= greatest(1, least(3, cnt))
-      order by random() limit 1;
-    end if;
-  end if;
-  x := d[idx];
-  d := d[1:idx-1] || d[idx+1:n];
-  update deck set cards = coalesce(d, '{}') where id = 1;
+  x := d[n];
+  update deck set cards = d[1:n-1] where id = 1;
   update hands set cards = cards || x where user_id = p_uid;
   update seats set card_count = card_count + 1 where user_id = p_uid;
   return x;
@@ -472,7 +361,6 @@ begin
   select count(*) into n from seats where not sitout;
   if n < 2 then raise exception 'Cần ít nhất 1 nhà con tham gia ván này'; end if;
   if not exists (select 1 from seats where user_id = v_room.dealer_id) then raise exception 'Nhà cái chưa ngồi bàn'; end if;
-  perform _begin_admin_luck();
   select array_agg(g order by random()) into d from generate_series(0,51) g;
   update seats set in_round = false, status = 'waiting', card_count = 0, revealed = false, result = null, amount = null where sitout;
   update hands set cards = '{}' where user_id in (select user_id from seats where sitout);
@@ -485,7 +373,6 @@ begin
       where user_id = s.user_id;
   end loop;
   update deck set cards = d where id = 1;
-  perform _bless_admin_start();
   update votes set status = 'rejected', closed_at = now() where status = 'open' and kind <> 'dealer_cancel';
   update room set phase = 'playing', round_no = round_no + 1, updated_at = now() where true;
   -- bài đặc biệt
@@ -965,7 +852,7 @@ begin
            join pg_namespace n on n.oid = p.pronamespace
            where n.nspname = 'public' and p.proname in
            ('set_avatar','admin_list_users','admin_delete_user','set_display_name','skip_unready','join_room','leave_room','set_dealer','start_round','player_hit','player_stay',
-            'dealer_hit','dealer_check','dealer_check_one','set_direction','set_bet','send_message','say_bubble','nudge','reset_round','new_round','set_ready','dealer_skip','dealer_forfeit','cast_vote','tick','create_player','change_password','room_status','enter_room','get_room_access','set_room_access','is_member','_vote_apply','_vote_eval','_draw','_draw_score','_begin_admin_luck','_bless_admin_start','_advance','_settle','_check','_finish_if_done','handle_new_user','is_admin') loop
+            'dealer_hit','dealer_check','dealer_check_one','set_direction','set_bet','send_message','say_bubble','nudge','reset_round','new_round','set_ready','dealer_skip','dealer_forfeit','cast_vote','tick','create_player','change_password','room_status','enter_room','get_room_access','set_room_access','is_member','_vote_apply','_vote_eval','_draw','_advance','_settle','_check','_finish_if_done','handle_new_user','is_admin') loop
     execute format('revoke all on function %s from public, anon, authenticated', f.sig);
     if f.proname in ('set_avatar','admin_list_users','admin_delete_user','set_display_name','skip_unready','join_room','leave_room','set_dealer','start_round','player_hit',
                      'player_stay','dealer_hit','dealer_check','dealer_check_one','set_direction','set_bet','send_message','say_bubble','nudge','reset_round','new_round','set_ready','dealer_skip','dealer_forfeit','cast_vote','tick','create_player','change_password','room_status','enter_room','get_room_access','set_room_access','is_member') then
