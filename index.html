@@ -281,6 +281,37 @@ input[type=range]{flex:1;accent-color:#ffd54a}
 .bubble.side::after{left:-8px;bottom:auto;top:9px;transform:rotate(135deg)}
 .bubble.side.left::after{left:auto;right:-8px;transform:rotate(-45deg)}
 .slot:has(.bubble:not([hidden])){z-index:8}
+/* bảng kết quả ván */
+#resultSheet{position:fixed;inset:0;z-index:45;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(0,0,0,.5)}
+#resultSheet[hidden],#rsNew[hidden]{display:none}
+.rs{width:min(440px,100%);max-height:min(82dvh,640px);display:flex;flex-direction:column;gap:10px;padding:14px;border-radius:18px;background:#1a222d;border:1px solid rgba(255,213,74,.45);box-shadow:0 18px 50px rgba(0,0,0,.65);animation:rsIn .28s cubic-bezier(.2,.9,.3,1)}
+@keyframes rsIn{from{transform:translateY(26px);opacity:0}}
+.rsHead{display:flex;align-items:center;justify-content:space-between;font-size:16px}
+#rsClose{width:34px;height:34px;border-radius:50%;border:0;background:rgba(255,255,255,.1);color:#fff;font-size:15px;cursor:pointer}
+#rsMe{text-align:center;border-radius:14px;padding:10px;font-weight:900;font-size:24px;border:2px solid rgba(255,255,255,.35)}
+#rsMe small{display:block;font-size:12px;font-weight:600;opacity:.85}
+#rsMe.win{background:linear-gradient(#43a047,#1b5e20)}#rsMe.lose{background:linear-gradient(#e53935,#7f0000)}#rsMe.push{background:linear-gradient(#607d8b,#37474f)}
+#rsList{overflow-y:auto;min-height:0;display:flex;flex-direction:column;gap:6px;overscroll-behavior:contain}
+.rsRow{display:flex;align-items:center;gap:9px;padding:7px 10px;border-radius:12px;background:rgba(255,255,255,.06)}
+.rsRow.boss{background:rgba(255,201,40,.16);border:1px solid rgba(255,201,40,.55)}
+.rsRow.me{outline:2px solid #ffd54a;outline-offset:-2px}
+.rsRow .av{font-size:22px}
+.rsRow .who{flex:1;min-width:0;font-weight:800;font-size:14px}
+.rsRow .who small{display:block;font-weight:600;font-size:11.5px;color:#aab6c5}
+.rsRow>b{font-size:15px;white-space:nowrap}
+.rsRow>b.up{color:#69f0ae}.rsRow>b.down{color:#ff6e6e}
+.rsFoot{display:flex;gap:8px}
+.rsFoot .btn{flex:1;white-space:nowrap}
+@media(max-width:700px){#resultSheet{align-items:flex-end;padding:0}.rs{width:100%;max-height:78dvh;border-radius:18px 18px 0 0;padding-bottom:max(14px,env(safe-area-inset-bottom))}}
+/* nhãn thắng thua: nhỏ, nằm ở chân xấp bài để không che tên và số trên lá */
+.seat .badge{top:calc(var(--ch) + 30px);font-size:13px;padding:2px 9px;border-width:2px;border-radius:999px;transform:translate(-50%,-50%);animation:badgeOut 3.5s ease-in forwards}
+@keyframes badgeOut{0%{opacity:0}8%,80%{opacity:1}100%{opacity:0;visibility:hidden}}
+.seat .badge.dealer{margin-top:17px}
+/* bài đã lật: to và xòe hơn để cả bàn cùng xem */
+.seat.open:not(.mine){--cw:clamp(38px,6vw,50px)}
+.seat.open .card{margin-right:calc(var(--cw)*-.4)}
+.seat.open .cards{padding-right:calc(var(--cw)*.4)}
+@media(max-width:700px){.seat.open:not(.mine){--cw:38px;--ch:55px}}
 @keyframes bubbleIn{0%{opacity:0;transform:translateX(-50%) translateY(10px) scale(.4)}70%{opacity:1;transform:translateX(-50%) translateY(-3px) scale(1.06)}100%{opacity:1;transform:translateX(-50%) translateY(0) scale(1)}}
 @keyframes bubbleFloat{0%,100%{transform:translateX(-50%) translateY(0)}50%{transform:translateX(-50%) translateY(-3px)}}
 @media(max-width:700px){.bubble{font-size:11.5px;padding:5px 9px;max-width:min(160px,46vw);bottom:calc(100% + 7px)}}
@@ -532,6 +563,7 @@ body:not(.inapp) #chatFab{display:none!important}
     </div>
     <div class="dockBtns">
         <button class="btn b-deal" id="joinBtn" hidden>Vào bàn</button>
+        <button class="btn b-gray" id="resultBtn" hidden>📋 Kết quả</button>
         <button class="btn b-gray" id="newBtn" hidden>🆕 Ván mới</button>
         <button class="btn b-deal" id="startBtn" hidden>🃏 Chia bài</button>
         <button class="btn b-deal offer" id="acceptBtn" hidden>👑 Nhận làm cái</button>
@@ -618,6 +650,11 @@ body:not(.inapp) #chatFab{display:none!important}
   <button class="btn b-gray" id="acctClose" type="button" style="margin-top:12px">Đóng</button>
 </div></div>
 
+<div id="resultSheet" hidden><div class="rs" role="dialog" aria-labelledby="rsTitle">
+  <div class="rsHead"><b id="rsTitle"></b><button type="button" id="rsClose" aria-label="Đóng">✕</button></div>
+  <div id="rsMe"></div><div id="rsList"></div>
+  <div class="rsFoot"><button type="button" class="btn b-gray" id="rsHide">Xem bài trên bàn</button><button type="button" class="btn b-deal" id="rsNew">🆕 Ván mới</button></div>
+</div></div>
 <div class="modal" id="avModal"><div class="box">
   <h2>Chọn avatar của bạn</h2>
   <div class="avgrid" id="avGrid"></div>
@@ -941,6 +978,8 @@ const CROWN='<svg class="crownHat" viewBox="0 0 120 24" preserveAspectRatio="non
   +'<path d="M9 23 L3 6 L32 14 L60 3 L88 14 L117 6 L111 23 Z" fill="url(#crownG)" stroke="#8a5600" stroke-width="1.5" stroke-linejoin="round"/>'
   +'<g fill="#e53935" stroke="#fff3b0" stroke-width="1"><ellipse cx="4" cy="5" rx="3.2" ry="3.6"/><ellipse cx="60" cy="4" rx="3.6" ry="3.8"/><ellipse cx="116" cy="5" rx="3.2" ry="3.6"/></g>'
   +'<g fill="#1e88e5"><ellipse cx="38" cy="19" rx="2.6" ry="2.4"/><ellipse cx="82" cy="19" rx="2.6" ry="2.4"/></g><ellipse cx="60" cy="18" rx="3.4" ry="3" fill="#e53935"/></svg>';
+// số tiền cộng/trừ chỉ hiện vài giây rồi ẩn để nhìn rõ bài; nhớ lúc hiện đầu tiên để vẽ lại không bị lặp
+const BADGE_S=3.5,badgeAt=new Map();
 function seatHTML(seat){
   // đã bấm "Ván mới": ẩn hẳn bài / kết quả / tiền của ván trước (kể cả dữ liệu cũ còn sót)
   if(S.room.ready_open&&(S.room.phase==='lobby'||S.room.phase==='finished'))seat=Object.assign({},seat,{in_round:false,result:null,amount:null,card_count:0,revealed:false});
@@ -969,8 +1008,12 @@ function seatHTML(seat){
   else if(!seat.in_round&&R.phase!=='lobby')st=`<span class="chipx">${STATUS.waiting}</span>`;
   let badge='';
   if(seat.in_round&&seat.result&&(!isDealer||fin)){
-    const t={win:'THẮNG '+signed(seat.amount),lose:'THUA '+signed(seat.amount),push:'HÒA',dealer:'CÁI '+signed(seat.amount)}[seat.result];
-    badge=`<div class="badge ${seat.result==='dealer'?'dealer':seat.result}">${t}</div>`;
+    // nhãn trên ghế ghi gọn số tiền; đủ chi tiết ở bảng kết quả
+    const sh=(seat.amount>0?'+':seat.amount<0?'−':'')+shortMoney(Math.abs(seat.amount||0));
+    const t={win:sh,lose:sh,push:'HÒA',dealer:sh}[seat.result];
+    const bk=uid+':'+R.round_no;if(!badgeAt.has(bk))badgeAt.set(bk,Date.now());
+    const age=(Date.now()-badgeAt.get(bk))/1000;
+    if(age<BADGE_S)badge=`<div class="badge ${seat.result==='dealer'?'dealer':seat.result}" style="animation-delay:-${age.toFixed(2)}s">${t}</div>`;
   }
   const active=isActive(seat);
   const dealerHand=S.hands[R.dealer_id]||[];
@@ -984,7 +1027,8 @@ function seatHTML(seat){
   const mic=voice.ids.has(uid)?' 🎙️':'';
   const bet=seat.bet||10000;
   const betchip=!isDealer?`<span class="betchip c${bet/1000}" title="Cược ${bet.toLocaleString('vi-VN')}đ">${shortMoney(bet)}</span>`:'';
-  return `<div class="seat${active?' active':''}${isMe?' mine':''}" data-uid="${uid}"><div class="bubble" hidden></div><div class="name${isDealer?' boss':''}">${isDealer?CROWN:''}${(ordMap[uid]&&(R.phase==='playing'||R.phase==='dealer'))?`<span class="ord">${ordMap[uid]}</span>`:''}<span class="av">${esc(p.avatar)}</span><b>${esc(p.display_name)}${mic}</b></div><div class="cards${count?'':' empty'}">${cards}</div><div class="info">${betchip}${chip}${st}</div>${act?`<div class="info">${act}</div>`:''}${badge}</div>`;
+  const open=!active&&seat.in_round&&seat.revealed&&(R.phase==='dealer'||fin);
+  return `<div class="seat${active?' active':''}${isMe?' mine':''}${open?' open':''}" data-uid="${uid}"><div class="bubble" hidden></div><div class="name${isDealer?' boss':''}">${isDealer?CROWN:''}${(ordMap[uid]&&(R.phase==='playing'||R.phase==='dealer'))?`<span class="ord">${ordMap[uid]}</span>`:''}<span class="av">${esc(p.avatar)}</span><b>${esc(p.display_name)}${mic}</b></div><div class="cards${count?'':' empty'}">${cards}</div><div class="info">${betchip}${chip}${st}</div>${act?`<div class="info">${act}</div>`:''}${badge}</div>`;
 }
 const seatOf2=u=>S.seats.find(x=>x.user_id===u);
 let firstPaint=true;
@@ -1023,7 +1067,6 @@ function trackEvents(){
       if(cur.count>sn.count&&cur.status!=='bust'&&!(cur.status==='stayed'&&cur.count>=5))say(uid,pick(T.hit,key));
       if(sn.status==='playing'&&cur.status==='stayed')say(uid,cur.count>=5?pick(T.five,key):pick(T.stay,key));
       if(uid===me&&!sn.bust&&cur.bust)say(uid,pick(T.bust,key));
-      if(!sn.result&&cur.result&&!isDealer)say(uid,pick(T[cur.result],key),5000);
       if(sn.phase!=='dealer'&&cur.phase==='dealer'&&isDealer)say(uid,pick(T.dealerGo,key));
       if(sn.status===cur.status&&sn.count===cur.count&&sn.phase===cur.phase&&sn.active===cur.active)cur.since=sn.since;
     }
@@ -1032,9 +1075,8 @@ function trackEvents(){
       if(sn.round===cur.round&&!sn.bust&&cur.bust){sfx.bust();vib(250);banner('QUẮC!','lose')}
       if(sn.round===cur.round&&!sn.result&&cur.result){
         const amt=seat.amount||0,res=isDealer?(amt>0?'win':amt<0?'lose':'push'):cur.result;
-        if(res==='win'){sfx.win();confetti();banner((isDealer?'CÁI ':'THẮNG ')+signed(amt),'win');vib([90,50,90])}
-        else if(res==='lose'){sfx.lose();banner((isDealer?'CÁI ':'THUA ')+signed(amt),'lose');vib(300)}
-        else banner('HÒA','push');
+        if(res==='win'){sfx.win();confetti();vib([90,50,90])}
+        else if(res==='lose'){sfx.lose();vib(300)}
       }
     }
     snap[uid]=cur;
@@ -1282,9 +1324,44 @@ function render(){
   const mt=tot(me);$('#myTotal').textContent=signed(mt);$('#myTotal').className=cls(mt);
   const vs=me!==R.dealer_id&&R.dealer_id?(S.pairs.find(x=>x.user_id===me&&x.other_id===R.dealer_id)?.net||0):0;
   $('#myVsDealer').textContent=me===R.dealer_id?'Bạn đang làm cái':(vs===0?'Với cái '+dn+': chưa nợ':(vs<0?'Bạn nợ cái '+dn+' '+money(-vs):'Cái '+dn+' nợ bạn '+money(vs)));
-  renderMoney(tot);renderHist();updateButtons();
+  renderMoney(tot);renderHist();updateButtons();renderResult();
 }
 
+// bảng kết quả: chỉ mở khi bấm nút "Kết quả" để không che bài
+const rsState={round:null,open:false};
+function renderResult(){
+  const R=S.room,rows=S.ledger.filter(x=>x.round_no===R.round_no);
+  const done=!!myseat()&&R.phase==='finished'&&!R.ready_open&&rows.length>0;
+  if(!done){
+    rsState.round=null;rsState.open=false;
+    $('#resultSheet').hidden=true;$('#resultBtn').hidden=true;return;
+  }
+  if(rsState.round!==R.round_no){rsState.round=R.round_no;rsState.open=false}
+  $('#resultBtn').hidden=false;
+  $('#resultSheet').hidden=!rsState.open;
+  if(!rsState.open)return;
+  const dealer=rows[0].dealer_id,by=new Map();
+  rows.forEach(x=>{const o=by.get(x.player_id)||{id:x.player_id,amount:0,hand:x.player_hand||''};o.amount+=x.amount;by.set(x.player_id,o)});
+  const list=[...by.values()].sort((a,b)=>(b.id===me)-(a.id===me)||b.amount-a.amount);
+  const boss={id:dealer,amount:-list.reduce((a,x)=>a+x.amount,0),hand:rows[0].dealer_hand||'',boss:true};
+  const row=x=>{const p=S.profiles[x.id]||{display_name:'?',avatar:'🙂'};
+    return `<div class="rsRow${x.boss?' boss':''}${x.id===me?' me':''}"><span class="av">${esc(p.avatar||'🙂')}</span><span class="who">${x.boss?'👑 ':''}${esc(p.display_name)}<small>${esc(x.hand)}</small></span><b class="${x.amount>0?'up':x.amount<0?'down':''}">${x.amount?signed(x.amount):'Hòa'}</b></div>`};
+  $('#rsTitle').textContent='Kết quả ván #'+R.round_no;
+  $('#rsList').innerHTML=[boss,...list].map(row).join('');
+  const mine=me===dealer?boss:by.get(me),box=$('#rsMe');
+  box.hidden=!mine;
+  if(mine){
+    box.className=mine.amount>0?'win':mine.amount<0?'lose':'push';
+    box.innerHTML=(mine.amount?signed(mine.amount):'0đ')+`<small>${me===dealer?'Tổng doanh thu làm cái':'Bài của bạn: '+esc(mine.hand)}</small>`;
+  }
+  $('#rsNew').hidden=!(me===R.dealer_id||(S.profiles[me]||{}).is_admin);
+  $('#rsNew').disabled=busy||S.seats.length<2;
+}
+const closeResult=()=>{rsState.open=false;renderResult()};
+$('#rsClose').onclick=$('#rsHide').onclick=closeResult;
+$('#resultSheet').onclick=e=>{if(e.target.id==='resultSheet')closeResult()};
+$('#resultBtn').onclick=()=>{rsState.open=true;renderResult()};
+$('#rsNew').onclick=()=>rpc('new_round');
 // lời mời làm cái còn hiệu lực (chỉ giữa hai ván)
 let lastOffer=null;
 function offerUid(){const R=S.room;return R&&R.dealer_offer&&(R.phase==='lobby'||R.phase==='finished')?R.dealer_offer:null}
