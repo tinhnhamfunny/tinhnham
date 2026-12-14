@@ -73,6 +73,12 @@ input:focus{border-color:#ffd54a}
 .name b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .av{width:34px;height:34px;border-radius:50%;background:#fff;display:flex;align-items:center;justify-content:center;font-size:22px;flex:none}
 .crown{font-size:14px}
+/* ô nhà cái: nền vàng, đội vương miện rộng bằng cả ô */
+.seat .name.boss{position:relative;margin-top:17px;background:linear-gradient(180deg,#fff0a6 0%,#ffc928 55%,#e79a00 100%);color:#3b2200;border:2px solid #fff6c4;outline:none;box-shadow:0 0 0 2px #a86a00,0 0 16px 3px rgba(255,200,40,.7),0 4px 8px rgba(0,0,0,.45)}
+.seat .name.boss b{font-weight:900;text-shadow:0 1px 0 rgba(255,255,255,.55)}
+.seat .name.boss .ord{background:#3b2200;color:#ffd54a}
+.seat .name.boss .av{box-shadow:0 0 0 2px #a86a00}
+.crownHat{position:absolute;left:4%;bottom:calc(100% - 2px);width:92%;height:21px;pointer-events:none;filter:drop-shadow(0 2px 2px rgba(0,0,0,.55))}
 .cards{display:flex;min-height:92px;align-items:center;justify-content:center;padding-right:30px}
 .card{width:58px;height:84px;border-radius:7px;background:#fff;color:#111;position:relative;margin-right:-32px;box-shadow:0 2px 6px rgba(0,0,0,.5);border:1px solid #bbb;flex:none}
 .card.red{color:#d32f2f}
@@ -374,7 +380,10 @@ body:not(.inapp) #chatFab{display:none!important}
 }
 /* nút trước ván (Vào bàn / Ván mới / Sẵn sàng / Chia bài) + khay cược: sát mép dưới bàn */
 #dock{position:absolute;left:0;right:0;bottom:8px;display:flex;justify-content:center;align-items:center;flex-wrap:wrap;gap:8px;z-index:7;pointer-events:none}
+#dock{flex-direction:column;gap:6px}
 #dock .betTray.onTable{position:static;transform:none;pointer-events:auto}
+/* Sẵn sàng: giữa bàn, sát mép dưới (khay cược nằm ngay trên) */
+#readyBtn{pointer-events:auto;min-width:170px;min-height:40px;padding:7px 20px;font-size:15px;white-space:nowrap;border-radius:999px;box-shadow:0 3px 0 rgba(0,0,0,.45),0 6px 14px rgba(0,0,0,.45)}
 .dockBtns{position:absolute;left:50%;top:calc(50% + 26px);transform:translateX(-50%);z-index:9;width:max-content;max-width:94%;display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
 .dockBtns .btn{min-height:36px;padding:6px 16px;font-size:14px;white-space:nowrap;border-radius:999px;box-shadow:0 3px 0 rgba(0,0,0,.45),0 6px 14px rgba(0,0,0,.45)}
 /* ===== điện thoại: bàn → chat → số dư → bảng ===== */
@@ -498,11 +507,11 @@ body:not(.inapp) #chatFab{display:none!important}
     <div id="dirBadge"></div>
     <div id="dock">
       <div class="betTray onTable" id="betTray" hidden><span class="betLbl">Mức cược</span><span id="betChips"></span></div>
+      <button class="btn b-hit" id="readyBtn" hidden>✅ Sẵn sàng</button>
     </div>
     <div class="dockBtns">
         <button class="btn b-deal" id="joinBtn" hidden>Vào bàn</button>
         <button class="btn b-gray" id="newBtn" hidden>🆕 Ván mới</button>
-        <button class="btn b-hit" id="readyBtn" hidden>✅ Sẵn sàng</button>
         <button class="btn b-deal" id="startBtn" hidden>🃏 Chia bài</button>
         <button class="btn b-deal offer" id="acceptBtn" hidden>👑 Nhận làm cái</button>
         <button class="btn b-gray offer" id="declineBtn" hidden>Từ chối</button>
@@ -886,6 +895,11 @@ const T={
   wait:['Quát rồi hả? Dằn đi chứ! 🤨','Sao lâu quá vậy? 🐌','Nhanh đi rồi quát! ⏰','Quát rồi mà suy nghĩ cho lâu... 😴','Ngủ gật hả bạn ơi? 💤','Đồng hồ đang khóc thét kìa ⏳'],
   dwait:['Cái ơi xét bài đi, hồi hộp quá! 😰','Cái đang tính bài hay tính nợ vậy? 🧮','Xét đi cái ơi, nhanh nhanh ⏰']
 };
+// vương miện đội trên ô nhà cái (co giãn theo bề ngang của ô)
+const CROWN='<svg class="crownHat" viewBox="0 0 120 24" preserveAspectRatio="none" aria-label="Nhà cái"><defs><linearGradient id="crownG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff6b8"/><stop offset=".55" stop-color="#ffc928"/><stop offset="1" stop-color="#c98200"/></linearGradient></defs>'
+  +'<path d="M9 23 L3 6 L32 14 L60 3 L88 14 L117 6 L111 23 Z" fill="url(#crownG)" stroke="#8a5600" stroke-width="1.5" stroke-linejoin="round"/>'
+  +'<g fill="#e53935" stroke="#fff3b0" stroke-width="1"><ellipse cx="4" cy="5" rx="3.2" ry="3.6"/><ellipse cx="60" cy="4" rx="3.6" ry="3.8"/><ellipse cx="116" cy="5" rx="3.2" ry="3.6"/></g>'
+  +'<g fill="#1e88e5"><ellipse cx="38" cy="19" rx="2.6" ry="2.4"/><ellipse cx="82" cy="19" rx="2.6" ry="2.4"/></g><ellipse cx="60" cy="18" rx="3.4" ry="3" fill="#e53935"/></svg>';
 function seatHTML(seat){
   // đã bấm "Ván mới": ẩn hẳn bài / kết quả / tiền của ván trước (kể cả dữ liệu cũ còn sót)
   if(S.room.ready_open&&(S.room.phase==='lobby'||S.room.phase==='finished'))seat=Object.assign({},seat,{in_round:false,result:null,amount:null,card_count:0,revealed:false});
@@ -929,7 +943,7 @@ function seatHTML(seat){
   const mic=voice.ids.has(uid)?' 🎙️':'';
   const bet=seat.bet||10000;
   const betchip=!isDealer?`<span class="betchip c${bet/1000}" title="Cược ${bet.toLocaleString('vi-VN')}đ">${shortMoney(bet)}</span>`:'';
-  return `<div class="seat${active?' active':''}${isMe?' mine':''}" data-uid="${uid}"><div class="bubble" hidden></div><div class="name">${(ordMap[uid]&&(R.phase==='playing'||R.phase==='dealer'))?`<span class="ord">${ordMap[uid]}</span>`:''}<span class="av">${esc(p.avatar)}</span><b>${isDealer?'<span class="crown">👑</span> ':''}${esc(p.display_name)}${mic}</b></div><div class="cards${count?'':' empty'}">${cards}</div><div class="info">${betchip}${chip}${st}</div>${act?`<div class="info">${act}</div>`:''}${badge}</div>`;
+  return `<div class="seat${active?' active':''}${isMe?' mine':''}" data-uid="${uid}"><div class="bubble" hidden></div><div class="name${isDealer?' boss':''}">${isDealer?CROWN:''}${(ordMap[uid]&&(R.phase==='playing'||R.phase==='dealer'))?`<span class="ord">${ordMap[uid]}</span>`:''}<span class="av">${esc(p.avatar)}</span><b>${esc(p.display_name)}${mic}</b></div><div class="cards${count?'':' empty'}">${cards}</div><div class="info">${betchip}${chip}${st}</div>${act?`<div class="info">${act}</div>`:''}${badge}</div>`;
 }
 const seatOf2=u=>S.seats.find(x=>x.user_id===u);
 let firstPaint=true;
@@ -992,7 +1006,7 @@ function fitSlots(){
     sl.style.marginLeft='0px';sl.style.marginTop='0px';const se=sl.querySelector('.seat');if(!se)return;
     const r=se.getBoundingClientRect();let dx=0;
     const topMin=T0.top+(innerWidth<700?78:46);if(r.top<topMin)sl.style.marginTop=Math.round(topMin-r.top)+'px'; // chừa chỗ cho bong bóng phía trên
-    const tops=[...document.querySelectorAll('#betTray:not([hidden])')].map(e=>e.getBoundingClientRect().top),trTop=tops.length?Math.min(...tops)-6:null;
+    const tops=[...document.querySelectorAll('#betTray:not([hidden]),#readyBtn:not([hidden])')].map(e=>e.getBoundingClientRect().top),trTop=tops.length?Math.min(...tops)-6:null;
     if(trTop&&r.bottom>trTop&&sl.querySelector('.seat.mine'))sl.style.marginTop=Math.round(trTop-r.bottom)+'px'; // nhường chỗ cho khay mức cược
     if(r.left<T0.left+m)dx=T0.left+m-r.left;else if(r.right>T0.right-m)dx=T0.right-m-r.right;
     if(dx)sl.style.marginLeft=dx.toFixed(0)+'px';
@@ -1175,10 +1189,19 @@ function render(){
   ordMap={};turnOrder().forEach((u,i)=>ordMap[u]=i+1);
   checkDealStart();
   const n=S.seats.length,myIdx=Math.max(0,S.seats.findIndex(x=>x.user_id===me));
-  $('#ring').innerHTML=S.seats.map((seat,i)=>{
-    const k=((i-myIdx)%n+n)%n,phi=2*Math.PI*k/n;
+  // góc ngồi (0 = dưới cùng). Cái: chia đều vòng tròn, mình ở dưới. Nhà con: mình ở dưới, cái ở giữa phía trên,
+  // các nhà con khác giữ đúng thứ tự vòng và chia đều hai bên.
+  const ring=S.seats.map((_,i)=>S.seats[(myIdx+i)%n]),angle={};
+  if(S.seats.some(x=>x.user_id===R.dealer_id)&&ring[0].user_id!==R.dealer_id){
+    const rest=ring.slice(1).filter(x=>x.user_id!==R.dealer_id),a=Math.ceil(rest.length/2);
+    angle[ring[0].user_id]=0;angle[R.dealer_id]=Math.PI;
+    rest.forEach((x,j)=>angle[x.user_id]=j<a?Math.PI*(j+1)/(a+1):Math.PI+Math.PI*(j-a+1)/(rest.length-a+1));
+  }else ring.forEach((x,k)=>angle[x.user_id]=2*Math.PI*k/n);
+  $('#ring').innerHTML=S.seats.map(seat=>{
+    const phi=angle[seat.user_id];
     const narrow=($('.table').clientWidth||600)<520,rx=narrow?29:35;
-    let left=50-rx*Math.sin(phi);if(narrow)left=Math.min(81,Math.max(19,left));
+    // màn hẹp, góc nhìn nhà con: các ghế bên dạt hẳn ra hai mép, chừa cột giữa cho cái và mình
+    let left=50-rx*Math.sin(phi);if(narrow&&phi!==0&&phi!==Math.PI&&angle[R.dealer_id]===Math.PI&&ring[0].user_id!==R.dealer_id)left=50-31*Math.sign(Math.sin(phi));if(narrow)left=Math.min(81,Math.max(19,left));
     const top=50+29*Math.cos(phi);
     return `<div class="slot${isActive(seat)?' act':''}" style="left:${left.toFixed(1)}%;top:${top.toFixed(1)}%">${seatHTML(seat)}</div>`;
   }).join('')||'<div class="chipx" style="position:absolute;left:50%;top:75%;transform:translateX(-50%)">Chưa có ai ngồi bàn</div>';
