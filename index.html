@@ -7,7 +7,9 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>Tính Nhẩm Online</title>
-<link rel="icon" href="logo.png">
+<link rel="preconnect" href="https://cdn.jsdelivr.net">
+<link rel="preconnect" href="https://rlbzpxblhrdbpgtgtnjy.supabase.co" crossorigin>
+<link rel="icon" href="logo.jpg">
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{min-height:100%;max-width:100vw;overflow-x:hidden}
@@ -273,6 +275,12 @@ input[type=range]{flex:1;accent-color:#ffd54a}
   animation:bubbleIn .42s cubic-bezier(.2,1.6,.4,1),bubbleFloat 2.6s ease-in-out .42s infinite}
 .bubble::after{content:"";position:absolute;left:50%;bottom:-9px;width:14px;height:14px;background:#eef2ff;border-right:2px solid #ffd54a;border-bottom:2px solid #ffd54a;border-top:0;border-left:0;transform:translateX(-50%) rotate(45deg);margin:0;border-radius:0 0 4px 0}
 .bubble::before{content:"";position:absolute;left:8px;top:6px;width:10px;height:5px;border-radius:50%;background:rgba(255,255,255,.9);transform:rotate(-20deg)}
+/* ghế sát mép trên: bong bóng nằm cạnh tên để không bị cắt */
+.bubble.side{bottom:auto;top:14px;left:calc(100% + 6px);transform:none;animation:none;max-width:min(200px,29vw)}
+.bubble.side.left{left:auto;right:calc(100% + 6px)}
+.bubble.side::after{left:-8px;bottom:auto;top:9px;transform:rotate(135deg)}
+.bubble.side.left::after{left:auto;right:-8px;transform:rotate(-45deg)}
+.slot:has(.bubble:not([hidden])){z-index:8}
 @keyframes bubbleIn{0%{opacity:0;transform:translateX(-50%) translateY(10px) scale(.4)}70%{opacity:1;transform:translateX(-50%) translateY(-3px) scale(1.06)}100%{opacity:1;transform:translateX(-50%) translateY(0) scale(1)}}
 @keyframes bubbleFloat{0%,100%{transform:translateX(-50%) translateY(0)}50%{transform:translateX(-50%) translateY(-3px)}}
 @media(max-width:700px){.bubble{font-size:11.5px;padding:5px 9px;max-width:min(160px,46vw);bottom:calc(100% + 7px)}}
@@ -343,6 +351,17 @@ input[type=range]{flex:1;accent-color:#ffd54a}
 #denWarn{flex:1 1 100%;background:#8e1b14;border:2px solid #ffd54a;border-radius:12px;padding:7px 10px;font-size:13px;font-weight:800;line-height:1.35;text-align:center;color:#fff}
 #denWarn[hidden]{display:none}
 .actions .btn{white-space:nowrap}
+/* điện thoại: bỏ hiệu ứng tốn vẽ lại liên tục và làm mờ nền */
+@media(max-width:700px),(hover:none){
+  .table.myturn{animation:none;box-shadow:inset 0 0 40px rgba(0,0,0,.4),0 0 20px 3px rgba(255,213,74,.5)}
+  header,.betTray.onTable,.rdy{backdrop-filter:none}
+  header{background:#1a222d}
+  .mini[data-check]{animation:none}
+}
+/* đông người: bàn cao hơn để hai cột ghế không đè nhau; thông báo giữa bàn không lấn sang cột ghế */
+.table.many{min-height:clamp(580px,calc(100dvh - 220px),720px)}
+@media(min-width:701px){#msg{max-width:44%}}
+@media(max-width:700px){.table.many{min-height:clamp(560px,calc(100dvh - 250px),660px)}}
 /* màn hình rộng: chat nằm cột bên phải, luôn thấy khi chơi */
 @media(min-width:1180px){
   main{max-width:1560px;display:grid;grid-template-columns:minmax(0,1fr) 380px;grid-template-areas:"tbl cht" "pnl cht" "tbs cht" "mny cht" "hst cht" "aud cht";grid-template-rows:auto;align-items:start;column-gap:14px}
@@ -376,6 +395,7 @@ body:not(.inapp) #chatFab{display:none!important}
 @media(max-width:700px){
   #msg{top:8px;left:50%;transform:translateX(-50%);max-width:calc(100% - 150px);font-size:11.5px;line-height:1.3;padding:5px 12px;border-radius:14px;background:rgba(0,0,0,.72)}
   #timerLine{top:10px;left:auto;right:10px;transform:none;font-size:11px;padding:3px 9px}
+  #timerLine.late{top:auto;bottom:8px;left:8px;right:auto}
   #dirBadge{top:10px;left:10px;font-size:10.5px;padding:3px 8px}
 }
 /* nút trước ván (Vào bàn / Ván mới / Sẵn sàng / Chia bài) + khay cược: sát mép dưới bàn */
@@ -392,14 +412,15 @@ body:not(.inapp) #chatFab{display:none!important}
   header h1{font-size:14px;white-space:nowrap}header h1 span,.hbtn .lbl{display:none}
   .hbtns{gap:4px}.hbtns .hbtn{padding:6px 8px;min-width:34px}
   .seat .name{max-width:120px}
+  .seat:not(.mine) .info{max-width:112px;row-gap:3px}
   .hbtns .me{padding:3px 4px}
 }
 @media(max-width:380px){#fsBtn{display:none}}
 @media(max-width:700px){
   .table{min-height:clamp(470px,calc(100dvh - 250px),640px)}
   #dock{flex-direction:column;gap:6px;bottom:7px}
-  .dockBtns{top:calc(50% + 64px)}
-  .dockBtns .btn{font-size:13.5px;padding:5px 13px}
+  .dockBtns{top:50%;transform:translate(-50%,-50%)}
+  .dockBtns .btn{font-size:13px;padding:5px 11px}
   main>.table{order:1}main>#chatBox{order:2}main>.panel{order:3}main>.tabs{order:4}main>#tabMoney,main>#tabHist,main>#audioBox{order:5}
   #chatFab,#chatClose{display:none!important}
   main>#chatBox,body.hasbar main>#chatBox{display:flex;flex-direction:column;position:static;width:auto;height:auto;padding:8px 10px;overflow:visible;box-shadow:none;border-color:#2b3747;animation:none;z-index:auto}
@@ -437,7 +458,7 @@ body:not(.inapp) #chatFab{display:none!important}
 
 <div id="loginView" hidden>
   <div class="loginBox">
-    <img class="logoL" src="logo.png" alt="" onerror="this.remove()">
+    <img class="logoL" src="logo.jpg" alt="" onerror="this.remove()">
     <h2>Tính Nhẩm <span>Online</span></h2>
     <div class="atabs"><button type="button" data-a="in" class="on">Đăng nhập</button><button type="button" data-a="up">Đăng ký</button><button type="button" data-a="rs">Quên mật khẩu</button></div>
     <form class="lf" id="loginForm" data-p="in">
@@ -465,7 +486,7 @@ body:not(.inapp) #chatFab{display:none!important}
 
 <div id="roomView" hidden>
   <form class="loginBox" id="roomForm">
-    <img class="logoL" src="logo.png" alt="" onerror="this.remove()">
+    <img class="logoL" src="logo.jpg" alt="" onerror="this.remove()">
     <h2>Vào phòng chơi</h2>
     <p>Nhập ID phòng và mật khẩu phòng do nhà cái cung cấp.</p>
     <input id="roomId" name="room_code_x" placeholder="ID phòng (ví dụ: TINHNHAM)" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" required>
@@ -486,7 +507,7 @@ body:not(.inapp) #chatFab{display:none!important}
 
 <div id="app" hidden>
 <header>
-  <h1><img class="logoH" src="logo.png" alt="" onerror="this.replaceWith('🧮')"> Tính Nhẩm <span>Online</span></h1>
+  <h1><img class="logoH" src="logo.jpg" alt="" onerror="this.replaceWith('🧮')"> Tính Nhẩm <span>Online</span></h1>
   <div class="hbtns">
     <button class="hbtn" id="sndBtn" title="Âm thanh">🔊</button>
     <button class="hbtn" id="fsBtn" title="Toàn màn hình" hidden>⛶</button>
@@ -499,7 +520,7 @@ body:not(.inapp) #chatFab{display:none!important}
 <main>
   <div class="table">
     <div class="stack s1"></div><div class="stack s2"></div><div class="stack s3"></div>
-    <img id="tableLogo" src="logo.png" alt="" onload="this.parentNode.classList.add('haslogo')" onerror="this.remove()">
+    <img id="tableLogo" src="logo.jpg" alt="" onload="this.parentNode.classList.add('haslogo')" onerror="this.remove()">
     <div id="ring"></div>
     <button id="bubbleFab" type="button" title="Nói nhanh bằng bong bóng" aria-label="Bong bóng">😜</button>
     <div id="msg">Đang tải…</div>
@@ -837,23 +858,43 @@ sb.auth.onAuthStateChange((ev,session)=>{
 sb.auth.getSession().then(({data})=>{if(!data.session)showView('login')});
 
 /* ---------- data ---------- */
-async function load(){
-  const q=t=>sb.from(t).select('*');
-  const [p,r,s,h,l,pb,dr,cf,ms,vt]=await Promise.all([
-    q('profiles'),q('room').single(),sb.from('seats').select('*').order('joined_at'),q('hands'),
-    sb.from('ledger').select('*').order('id',{ascending:false}).limit(300),q('pair_balances'),q('dealer_revenue'),q('config').single(),
-    sb.from('messages').select('*').order('id',{ascending:false}).limit(100),
-    sb.from('votes').select('*').order('id',{ascending:false}).limit(1)]);
-  if(p.data)S.profiles=Object.fromEntries(p.data.map(x=>[x.id,x]));
-  S.room=r.data;S.seats=s.data||[];S.vote=(vt&&vt.data&&vt.data[0])||null;
-  S.hands=Object.fromEntries((h.data||[]).map(x=>[x.user_id,x.cards]));
-  S.ledger=l.data||[];S.pairs=pb.data||[];S.revenue=dr.data||[];
-  S.stake=r.data?.stake||10000;
-  S.messages=(ms.data||[]).slice().reverse();
-  processMessages();
-  render();
+// Chỉ tải lại bảng vừa đổi; nhiều yêu cầu dồn dập được gộp, không bao giờ chạy chồng lên nhau
+const ALL_T=['profiles','room','seats','hands','ledger','messages','votes'];
+let dirty=new Set(),running=null;
+function load(what){
+  (what||ALL_T).forEach(t=>dirty.add(t));
+  return running||(running=drain());
 }
-let tm;const sched=()=>{clearTimeout(tm);tm=setTimeout(load,120)};
+async function drain(){
+  try{while(dirty.size){const d=dirty;dirty=new Set();await fetchTables(d)}}
+  finally{running=null}
+}
+async function fetchTables(d){
+  const q=t=>sb.from(t).select('*'),jobs=[],put=(req,apply)=>jobs.push(req.then(r=>{if(r&&r.data)apply(r.data)}));
+  if(d.has('profiles'))put(q('profiles'),x=>S.profiles=Object.fromEntries(x.map(p=>[p.id,p])));
+  if(d.has('room'))put(q('room').single(),x=>{S.room=x;S.stake=x.stake||10000});
+  if(d.has('seats'))put(q('seats').order('joined_at'),x=>S.seats=x);
+  if(d.has('hands'))put(q('hands'),x=>S.hands=Object.fromEntries(x.map(h=>[h.user_id,h.cards])));
+  if(d.has('ledger')){
+    put(q('ledger').order('id',{ascending:false}).limit(300),x=>S.ledger=x);
+    put(q('pair_balances'),x=>S.pairs=x);put(q('dealer_revenue'),x=>S.revenue=x);
+  }
+  if(d.has('messages'))put(q('messages').order('id',{ascending:false}).limit(100),x=>S.messages=x.slice().reverse());
+  if(d.has('votes'))put(q('votes').order('id',{ascending:false}).limit(1),x=>S.vote=x[0]||null);
+  await Promise.all(jobs);
+  processMessages();
+  // tin nhắn mới: chỉ vẽ lại chat và bong bóng, không dựng lại cả bàn
+  if(d.size===1&&d.has('messages')&&S.room){renderChat();applyBubbles()}else render();
+}
+// đổi phòng / ghế / bài thì phải lấy cả ba cho khớp nhau
+const TOGETHER={room:['room','seats','hands'],seats:['room','seats','hands'],hands:['room','seats','hands']};
+let tm=null,pending=new Set();
+function sched(ev){
+  const t=ev&&ev.table;(t?TOGETHER[t]||[t]:ALL_T).forEach(x=>pending.add(x));
+  if(!tm)tm=setTimeout(()=>{tm=null;const what=[...pending];pending=new Set();load(what).catch(()=>{})},100);
+}
+// điện thoại khoá màn hình / chuyển app có thể lỡ sự kiện: quay lại thì tải lại toàn bộ
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&S.room)load().catch(()=>{})});
 async function boot(){
   showView('app');
   await load();
@@ -1014,8 +1055,13 @@ function fitSlots(){
 }
 function fitBubbles(){
   const tb=$('.table');if(!tb)return;const T0=tb.getBoundingClientRect(),m=4;
+  // mép phải tránh: mép bàn, trên điện thoại là dải thông báo ở đầu bàn
+  const msg=$('#msg'),ceil=innerWidth<=700&&msg?Math.max(T0.top,msg.getBoundingClientRect().bottom):T0.top;
   document.querySelectorAll('#ring .bubble').forEach(b=>{
     if(b.hidden)return;b.style.marginLeft='0px';
+    const se=b.parentElement.getBoundingClientRect(),side=se.top-12-b.offsetHeight<ceil+2;
+    b.classList.toggle('side',side);
+    if(side){b.classList.toggle('left',se.left+se.width/2>T0.left+T0.width/2+8);return}
     const r=b.getBoundingClientRect();let dx=0;
     if(r.left<T0.left+m)dx=T0.left+m-r.left;else if(r.right>T0.right-m)dx=T0.right-m-r.right;
     if(dx)b.style.marginLeft=dx.toFixed(0)+'px';
@@ -1189,20 +1235,21 @@ function render(){
   ordMap={};turnOrder().forEach((u,i)=>ordMap[u]=i+1);
   checkDealStart();
   const n=S.seats.length,myIdx=Math.max(0,S.seats.findIndex(x=>x.user_id===me));
-  // góc ngồi (0 = dưới cùng). Cái: chia đều vòng tròn, mình ở dưới. Nhà con: mình ở dưới, cái ở giữa phía trên,
-  // các nhà con khác giữ đúng thứ tự vòng và chia đều hai bên.
-  const ring=S.seats.map((_,i)=>S.seats[(myIdx+i)%n]),angle={};
-  if(S.seats.some(x=>x.user_id===R.dealer_id)&&ring[0].user_id!==R.dealer_id){
-    const rest=ring.slice(1).filter(x=>x.user_id!==R.dealer_id),a=Math.ceil(rest.length/2);
-    angle[ring[0].user_id]=0;angle[R.dealer_id]=Math.PI;
-    rest.forEach((x,j)=>angle[x.user_id]=j<a?Math.PI*(j+1)/(a+1):Math.PI+Math.PI*(j-a+1)/(rest.length-a+1));
-  }else ring.forEach((x,k)=>angle[x.user_id]=2*Math.PI*k/n);
+  // chỗ ngồi: mình ở giữa phía dưới, một người ở giữa phía trên (nhà con: là cái), còn lại xếp hai cột hai bên
+  // theo đúng thứ tự vòng (cột trái từ dưới lên, cột phải từ trên xuống)
+  const ring=S.seats.map((_,i)=>S.seats[(myIdx+i)%n]),spot={},narrow=($('.table').clientWidth||600)<520,dx=narrow?31:35;
+  if(n){
+    spot[ring[0].user_id]=[50,79];
+    let others=ring.slice(1),top=others.find(x=>x.user_id===R.dealer_id);
+    if(!top&&others.length%2)top=others[(others.length-1)/2];
+    if(top){spot[top.user_id]=[50,21];others=others.filter(x=>x!==top)}
+    const a=Math.ceil(others.length/2),rows=k=>k===1?[50]:k===2?[66,34]:Array.from({length:k},(_,j)=>{const low=narrow?69:74;return low-j*(low-25)/(k-1)});
+    const L=rows(a),Rr=rows(others.length-a).reverse();
+    others.forEach((x,j)=>spot[x.user_id]=j<a?[50-dx,L[j]]:[50+dx,Rr[j-a]]);
+  }
+  $('.table').classList.toggle('many',n>=6);
   $('#ring').innerHTML=S.seats.map(seat=>{
-    const phi=angle[seat.user_id];
-    const narrow=($('.table').clientWidth||600)<520,rx=narrow?29:35;
-    // màn hẹp, góc nhìn nhà con: các ghế bên dạt hẳn ra hai mép, chừa cột giữa cho cái và mình
-    let left=50-rx*Math.sin(phi);if(narrow&&phi!==0&&phi!==Math.PI&&angle[R.dealer_id]===Math.PI&&ring[0].user_id!==R.dealer_id)left=50-31*Math.sign(Math.sin(phi));if(narrow)left=Math.min(81,Math.max(19,left));
-    const top=50+29*Math.cos(phi);
+    const [left,top]=spot[seat.user_id];
     return `<div class="slot${isActive(seat)?' act':''}" style="left:${left.toFixed(1)}%;top:${top.toFixed(1)}%">${seatHTML(seat)}</div>`;
   }).join('')||'<div class="chipx" style="position:absolute;left:50%;top:75%;transform:translateX(-50%)">Chưa có ai ngồi bàn</div>';
   fitSlots();
@@ -1216,7 +1263,7 @@ function render(){
   const dn=S.profiles[R.dealer_id]?.display_name||'?',ms=myseat(),isDealer=me===R.dealer_id;
   let m='';
   if(!ms)m='Bấm "Vào bàn" để tham gia';
-  else if(R.phase==='lobby'&&R.ready_open){const o=S.seats.filter(x=>x.user_id!==R.dealer_id),r=o.filter(x=>x.ready).length;m=r<o.length?(isDealer?`Chờ nhà con sẵn sàng (${r}/${o.length})`:(ms.ready?`Đã sẵn sàng, chờ mọi người (${r}/${o.length})`:'Bấm "Sẵn sàng" để vào ván mới')):(isDealer?'Mọi người đã sẵn sàng – bấm "Chia bài"':'Tất cả sẵn sàng, chờ '+dn+' chia bài')}
+  else if(R.phase==='lobby'&&R.ready_open){const o=S.seats.filter(x=>x.user_id!==R.dealer_id),r=o.filter(x=>x.ready).length;m=r<o.length?(isDealer?`Chờ nhà con sẵn sàng (${r}/${o.length})`:(ms.ready?`Sẵn Sàng (${r}/${o.length})`:'Bấm "Sẵn sàng" để vào ván mới')):(isDealer?'Mọi người đã sẵn sàng – bấm "Chia bài"':'Tất cả sẵn sàng, chờ '+dn+' chia bài')}
   else if(R.phase==='lobby')m=S.seats.length<2?'Chờ thêm người chơi…':(isDealer?'Bạn là cái – bấm "Ván mới" để mời mọi người sẵn sàng':'Chờ '+dn+' mở ván mới');
   else if(R.phase==='playing'){
     const cur=S.profiles[R.turn_uid]?.display_name||'?';
@@ -1380,7 +1427,7 @@ document.addEventListener('pointerup',e=>{
   if(c&&c.dataset.check===pdUid)doCheck(pdUid);
   pdUid=null;
 },true);
-async function sendChat(t){t=(t||'').trim();if(!t)return;const {error}=await sb.rpc('send_message',{p_body:t});if(error)toast(error.message);else load()}
+async function sendChat(t){t=(t||'').trim();if(!t)return;const {error}=await sb.rpc('send_message',{p_body:t});if(error)toast(error.message);else load(['messages'])}
 $('#chatForm').onsubmit=e=>{e.preventDefault();const i=$('#chatInput');const t=i.value;i.value='';sendChat(t)};
 // gợi ý tên khi gõ @
 const mention={items:[],i:0,start:-1};
