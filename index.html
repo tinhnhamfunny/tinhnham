@@ -1111,6 +1111,16 @@ function processMessages(){
     if(m.kind==='bubble'&&m.user_id!==me){say(m.user_id,m.body,5500);sfx.pop()}
     if(m.kind==='chat'&&m.user_id!==me){sfx.pop();if(!mobileMq.matches&&innerWidth<1180&&!chatOpen()){chatUnread++;$('#chatBadge').textContent=chatUnread>9?'9+':chatUnread;$('#chatBadge').hidden=false}}
     if(m.kind==='chat'&&m.user_id!==me&&taggedMe(m.body)){sfx.nudge();vib([120,60,120]);toast('💬 '+(S.profiles[m.user_id]?.display_name||'?')+' vừa nhắc đến bạn')}
+    // tin có tag tên: bong bóng hiện trên chỗ từng người được tag (cả bàn cùng thấy)
+    if(m.kind==='chat'){
+      const re=tagRe(knownNames()),hits=re?String(m.body).match(re)||[]:[];
+      if(hits.length){
+        // bong bóng chỉ cần người gửi + lời nhắn, bỏ các @tên (khung chat vẫn giữ)
+        const said=String(m.body).replace(re,'').replace(/\s+/g,' ').trim()||'👋';
+        const text='💬 '+(S.profiles[m.user_id]?.display_name||'?')+': '+(said.length>60?said.slice(0,59)+'…':said);
+        S.seats.filter(x=>x.user_id!==m.user_id&&(hits.includes('@'+ALL)||hits.includes('@'+S.profiles[x.user_id]?.display_name))).forEach(x=>say(x.user_id,text,5500));
+      }
+    }
     if(m.kind==='chat'&&m.body===AUTO_MSG){
       say(m.user_id,AUTO_MSG,6000);
       toast('⏰ '+(m.user_id===me?'Bạn':S.profiles[m.user_id]?.display_name||'?')+' bị tự động bỏ qua do chờ lâu');
