@@ -78,6 +78,7 @@ const label = h => ({ xibang: 'Xì bàng', xidach: 'Xì dách', ngulinh: 'Ngũ l
 const R = () => db.room, seatOf = u => db.seats.find(s => s.user_id === u);
 const fail = m => { throw new Error(m); };
 const TURN_LIMIT = +process.env.TURN_LIMIT || 60, DEALER_LIMIT = +process.env.DEALER_LIMIT || 90, VOTE_LIFE = +process.env.VOTE_LIFE || 45; // giây
+const AUTO_STAY = +process.env.AUTO_STAY || 30; // chờ thêm chừng này giây sau khi quá giờ thì tự dằn
 const touch = () => {
   db.room.updated_at = new Date().toISOString();
   const k = db.room.phase + '|' + db.room.turn_uid;
@@ -103,12 +104,25 @@ function check(u) {
   if (ph.score === dh.score) { res = 'push'; amt = 0; }
   else if (ph.score > dh.score) { res = 'win'; amt = (s.bet || 10000) * ph.mult; }
   else { res = 'lose'; amt = -(s.bet || 10000) * dh.mult; }
+  // đền bài: nhà con từ 28 điểm thua cược cho cái và trả mỗi nhà con không phạm đúng tiền cược của họ;
+  // nhà con không phạm được nhận (số người đền × tiền cược), thay cho kết quả với cái
+  const { dens, others } = denInfo(), den = dens.some(x => x.user_id === u);
+  if (den) { res = 'lose'; amt = -((s.bet || 10000) * dh.mult + others.reduce((a, x) => a + (x.bet || 10000), 0)); }
+  else if (dens.length) { res = 'win'; amt = (s.bet || 10000) * dens.length; }
   db.ledger.push({ id: ++db.ledgerSeq, round_no: R().round_no, dealer_id: R().dealer_id, player_id: u, amount: amt, result: res,
-    player_hand: label(ph), dealer_hand: label(dh), created_at: new Date().toISOString() });
+    player_hand: den ? 'Đền bài – ' + label(ph) : dens.length ? label(ph) + ' (được đền)' : label(ph), dealer_hand: label(dh), created_at: new Date().toISOString() });
   s.result = res; s.amount = amt; s.revealed = true; seatOf(R().dealer_id).revealed = true;
 }
+const isDen = h => h.t === 'bust' && h.total >= 28;
+// tụ con trong ván (trừ người đã bị xử thua vì quá giờ), chia ra: phải đền / không phạm
+function denInfo() {
+  const out = new Set(db.ledger.filter(l => l.round_no === R().round_no && l.player_hand.startsWith('Quá giờ')).map(l => l.player_id));
+  const seats = db.seats.filter(s => s.in_round && s.user_id !== R().dealer_id && !out.has(s.user_id));
+  const dens = seats.filter(s => isDen(hand(db.hands[s.user_id])));
+  return { dens, others: seats.filter(s => !dens.includes(s)) };
+}
 function finishIfDone() {
-  if (db.seats.some(s => s.in_round && s.user_id !== R().dealer_id && !s.result)) return;
+  if (R().phase === 'finished' || db.seats.some(s => s.in_round && s.user_id !== R().dealer_id && !s.result)) return;
   const sum = -db.ledger.filter(l => l.round_no === R().round_no).reduce((a, l) => a + l.amount, 0);
   Object.assign(seatOf(R().dealer_id), { result: 'dealer', amount: sum, revealed: true });
   R().phase = 'finished'; R().turn_uid = null; touch();
@@ -142,6 +156,7 @@ function applyVote(v) {
   } else if (v.kind === 'dealer_timeout') {
     if (R().phase !== 'dealer') return closeVote('rejected');
     db.seats.filter(x => x.in_round && x.user_id !== R().dealer_id && !x.result).forEach(x => {
+      if (denInfo().dens.length) return check(x.user_id);   // ván có đền bài: tính theo luật đền
       const bet = v.bets[x.user_id] || x.bet || 10000;
       ledgerRow(x.user_id, bet, 'win', '—', 'Cái quá giờ, bị xử thua', R().round_no);
       Object.assign(x, { result: 'win', amount: bet, revealed: true });
@@ -184,14 +199,30 @@ const A = {
     const s = seatOf(u);
     if (s && s.in_round && ['playing', 'dealer'].includes(R().phase)) fail('Đang giữa ván, chưa thể rời bàn');
     db.seats = db.seats.filter(x => x.user_id !== u); db.hands[u] = [];
+    if (R().dealer_offer === u || R().dealer_id === u) { R().dealer_offer = null; touch(); }
     if (R().dealer_id === u) { R().dealer_id = db.seats[0] ? db.seats[0].user_id : null; touch(); }
     if (!db.seats.length) { R().phase = 'lobby'; touch(); }
   },
   set_dealer(u, a) {
     if (!(u === R().dealer_id || isAdmin(u))) fail('Chỉ nhà cái hoặc admin được chuyển cái');
     if (!['lobby', 'finished'].includes(R().phase)) fail('Chỉ chuyển cái khi chưa chia bài');
+    // chuyển cho người khác chỉ là lời mời: người đó bấm nhận thì mới đổi cái (p_uid rỗng = huỷ lời mời)
+    if (!a.p_uid || a.p_uid === R().dealer_id) { R().dealer_offer = null; touch(); return; }
     if (!seatOf(a.p_uid)) fail('Người này chưa ngồi bàn');
-    R().dealer_id = a.p_uid; touch();
+    if (a.p_uid === u) { R().dealer_id = u; R().dealer_offer = null; }   // admin tự nhận
+    else R().dealer_offer = a.p_uid;
+    touch();
+  },
+  answer_dealer(u, a) {
+    if (R().dealer_offer !== u || !seatOf(u)) fail('Không có lời mời làm cái');
+    if (!['lobby', 'finished'].includes(R().phase)) fail('Chỉ chuyển cái khi chưa chia bài');
+    const yes = a.p_accept === true, old = seatOf(R().dealer_id);
+    if (yes) {
+      if (R().ready_open) { if (old) old.ready = false; Object.assign(seatOf(u), { ready: true, sitout: false }); }
+      R().dealer_id = u;
+    }
+    R().dealer_offer = null; touch();
+    A.send_message(u, { p_body: yes ? '👑 Mình nhận làm cái' : '🙅 Mình không nhận làm cái' });
   },
   new_round(u) {
     if (!(u === R().dealer_id || isAdmin(u))) fail('Chỉ nhà cái mới được mở ván mới');
@@ -231,7 +262,7 @@ const A = {
       Object.assign(s, { in_round: true, status: 'playing', card_count: 2, revealed: false, result: null, amount: null });
     }
     if (openVote() && openVote().kind !== 'dealer_cancel') closeVote('rejected');
-    R().ready_open = false; db.seats.forEach(s => { s.ready = false; });
+    R().ready_open = false; R().dealer_offer = null; db.seats.forEach(s => { s.ready = false; });
     R().phase = 'playing'; R().round_no++; touch();
     if (['xibang', 'xidach'].includes(hand(db.hands[R().dealer_id]).t)) return settle();
     for (const s of db.seats) if (s.user_id !== R().dealer_id && ['xibang', 'xidach'].includes(hand(db.hands[s.user_id]).t)) s.status = 'stayed';
@@ -355,7 +386,9 @@ const A = {
     if (u !== R().dealer_id) fail('Chỉ nhà cái được bỏ qua');
     if (R().phase !== 'playing' || !R().turn_uid || R().turn_uid === u) fail('Không có ai để bỏ qua');
     if (elapsed() < TURN_LIMIT) fail('Chưa quá giờ, hãy đợi thêm ' + Math.ceil(TURN_LIMIT - elapsed()) + ' giây');
-    const t = seatOf(R().turn_uid); t.status = 'stayed'; advance();
+    const t = seatOf(R().turn_uid);
+    if (hand(db.hands[t.user_id]).t === 'low') fail('Người này chưa đủ 16 điểm – hệ thống đang rút tự động');
+    t.status = 'stayed'; advance();
   },
   dealer_forfeit(u) {
     if (u !== R().dealer_id) fail('Chỉ nhà cái được đề nghị xử thua');
@@ -383,7 +416,17 @@ const A = {
       db.seats.forEach(x => bets[x.user_id] = x.bet || 10000);
       if (el.length) newVote('dealer_timeout', R().dealer_id, el, bets, 'nhà cái để chờ quá lâu');
     }
-    return !(db.vote && db.vote.status === before && db.vote.id === bid);
+    // quá giờ mà chưa đủ 16: tự rút từng lá (cách nhau ít nhất 2 giây) cho tới khi đủ
+    let drew = false;
+    const t = R().phase === 'playing' && !openVote() && R().turn_uid !== R().dealer_id && seatOf(R().turn_uid);
+    if (t && t.status === 'playing' && elapsed() >= TURN_LIMIT && Date.now() - new Date(R().updated_at).getTime() >= 2000
+        && db.hands[t.user_id].length < 5 && hand(db.hands[t.user_id]).t === 'low') { draw(t.user_id); touch(); drew = true; }
+    // đã đủ điểm mà vẫn chờ thêm AUTO_STAY giây (tính từ lúc hết giờ hoặc lá rút gần nhất) thì tự dằn
+    if (!drew && t && t.status === 'playing' && elapsed() >= TURN_LIMIT + AUTO_STAY
+        && Date.now() - new Date(R().updated_at).getTime() >= AUTO_STAY * 1000 && hand(db.hands[t.user_id]).t !== 'low') {
+      t.status = 'stayed'; A.send_message(t.user_id, { p_body: '⏰ Tự động bỏ qua do chờ lâu' }); advance(); drew = true;
+    }
+    return drew || !(db.vote && db.vote.status === before && db.vote.id === bid);
   },
   reset_round(u) {
     if (!(u === R().dealer_id || isAdmin(u))) fail('Chỉ nhà cái hoặc admin được huỷ ván');
