@@ -281,6 +281,7 @@ input[type=range]{flex:1;accent-color:#ffd54a}
 .bubble.side::after{left:-8px;bottom:auto;top:9px;transform:rotate(135deg)}
 .bubble.side.left::after{left:auto;right:-8px;transform:rotate(-45deg)}
 .slot:has(.bubble:not([hidden])){z-index:8}
+.slot:has([data-check]){z-index:9}
 /* bảng kết quả ván */
 #resultSheet{position:fixed;inset:0;z-index:45;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(0,0,0,.5)}
 #resultSheet[hidden],#rsNew[hidden]{display:none}
@@ -306,7 +307,7 @@ input[type=range]{flex:1;accent-color:#ffd54a}
 /* nhãn thắng thua: nhỏ, nằm ở chân xấp bài để không che tên và số trên lá */
 .seat .badge{top:calc(var(--ch) + 30px);font-size:13px;padding:2px 9px;border-width:2px;border-radius:999px;transform:translate(-50%,-50%);animation:badgeOut 3.5s ease-in forwards}
 @keyframes badgeOut{0%{opacity:0}8%,80%{opacity:1}100%{opacity:0;visibility:hidden}}
-.seat .badge.dealer{margin-top:17px}
+.seat .badge.dealer{margin-top:17px;animation:none;opacity:1}
 /* bài đã lật: to và xòe hơn để cả bàn cùng xem */
 .seat.open:not(.mine){--cw:clamp(38px,6vw,50px)}
 .seat.open .card{margin-right:calc(var(--cw)*-.4)}
@@ -1013,7 +1014,7 @@ function seatHTML(seat){
     const t={win:sh,lose:sh,push:'HÒA',dealer:sh}[seat.result];
     const bk=uid+':'+R.round_no;if(!badgeAt.has(bk))badgeAt.set(bk,Date.now());
     const age=(Date.now()-badgeAt.get(bk))/1000;
-    if(age<BADGE_S)badge=`<div class="badge ${seat.result==='dealer'?'dealer':seat.result}" style="animation-delay:-${age.toFixed(2)}s">${t}</div>`;
+    if(age<BADGE_S||(isDealer&&fin))badge=`<div class="badge ${seat.result==='dealer'?'dealer':seat.result}" style="animation-delay:-${age.toFixed(2)}s">${t}</div>`;
   }
   const active=isActive(seat);
   const dealerHand=S.hands[R.dealer_id]||[];
