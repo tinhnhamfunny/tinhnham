@@ -1149,6 +1149,8 @@ function applyBubbles(){
   fitBubbles();
 }
 setInterval(()=>{if(S.room){applyBubbles();updateTimers();renderVote();lockNew()}},1000);
+// lệnh Supabase chỉ thật sự gửi đi khi có .then/await: thiếu là máy chủ không bao giờ xử lý quá giờ
+const tickServer=()=>sb.rpc('tick').then(r=>{if(r&&r.error)console.warn('tick:',r.error.message)},()=>{});
 const READY_S=20;
 let lastTick=0,lastAuto=0,lastReady=0,wasOut=false;
 // đang mời sẵn sàng: đếm ngược, hết giờ thì nhờ máy chủ cho người chưa bấm nghỉ ván này
@@ -1162,7 +1164,7 @@ function readyClock(el){
   if(!cons.some(x=>!x.ready))return;
   const left=Math.ceil(READY_S-el);
   if(left>0){tl.hidden=false;tl.className='rdyclock'+(left<=5?' warn':'');tl.textContent=`⏳ Sẵn sàng ${left}s`}
-  else if(cons.some(x=>x.ready&&!x.sitout)&&Date.now()-lastReady>3000){lastReady=Date.now();sb.rpc('tick')}
+  else if(cons.some(x=>x.ready&&!x.sitout)&&Date.now()-lastReady>3000){lastReady=Date.now();tickServer()}
 }
 // chỉ cho cái bỏ qua / xử thua khi người đang rút đã quá giờ và chưa có phiếu nào đang mở
 function turnLate(){
@@ -1190,13 +1192,13 @@ function updateTimers(){
   const dOn=!!myseat()&&isDealer&&R.phase==='playing'&&R.turn_uid&&R.turn_uid!==me,late=dOn&&turnLate();
   sk.hidden=ff.hidden=!late;if(late){sk.disabled=ff.disabled=false}
   // quá giờ lượt rút: gọi máy chủ để tự rút cho người chưa đủ 16 (máy nào đang mở cũng gọi được)
-  if(myseat()&&!v&&R.phase==='playing'&&el>(R.turn_limit||60)&&Date.now()-lastAuto>3000){lastAuto=Date.now();sb.rpc('tick')}
+  if(myseat()&&!v&&R.phase==='playing'&&el>(R.turn_limit||60)&&Date.now()-lastAuto>3000){lastAuto=Date.now();tickServer()}
   // nhờ máy chủ xử lý: cái để chờ quá lâu → tự mở phiếu; phiếu hết hạn → chốt
   const now=Date.now();
   if(myseat()&&now-lastTick>8000){
     const needDealer=R.phase==='dealer'&&el>(R.dealer_limit||90);
     const needVote=v&&(now-new Date(v.opened_at).getTime())/1000>46;
-    if(needDealer||needVote){lastTick=now;sb.rpc('tick')}
+    if(needDealer||needVote){lastTick=now;tickServer()}
   }
 }
 let lastVoteId=0,lastVoteSt='';
