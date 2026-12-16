@@ -357,7 +357,7 @@ begin
       update seats set ready = false where user_id = v_room.dealer_id;
       update seats set ready = true, sitout = false where user_id = v_uid;
     end if;
-    update room set dealer_id = v_uid, dealer_offer = null, updated_at = now() where true;
+    update room set dealer_id = v_uid, dealer_offer = null, turn_since = case when ready_open then now() else turn_since end, updated_at = now() where true;
   else
     update room set dealer_offer = null, updated_at = now() where true;
   end if;
@@ -376,7 +376,7 @@ begin
   update seats set sitout = false, ready = (user_id = v_room.dealer_id), in_round = false, status = 'waiting', card_count = 0,
                    revealed = false, result = null, amount = null where true;
   update hands set cards = '{}' where true;
-  update room set phase = 'lobby', turn_uid = null, ready_open = true, updated_at = now() where true;
+  update room set phase = 'lobby', turn_uid = null, ready_open = true, turn_since = now(), updated_at = now() where true;  -- turn_since: mốc đếm 20s sẵn sàng
 end $$;
 
 create or replace function set_ready(p_ready boolean default true) returns void
@@ -771,6 +771,15 @@ begin
     select count(*) filter (where value::boolean) into yes from jsonb_each_text(v.voters);
     if yes * 2 > array_length(v.eligible, 1) then perform _vote_apply(v.id);
     else update votes set status = 'rejected', closed_at = now() where id = v.id; end if;
+    return;
+  end if;
+  -- mời sẵn sàng quá 20 giây: nhà con chưa bấm thì nghỉ ván này (chỉ khi đã có ít nhất 1 nhà con sẵn sàng)
+  if v_room.ready_open and v_room.phase in ('lobby','finished')
+     and now() >= v_room.turn_since + interval '20 seconds'
+     and exists (select 1 from seats where user_id <> v_room.dealer_id and ready and not sitout)
+     and exists (select 1 from seats where user_id <> v_room.dealer_id and not ready) then
+    update seats set ready = true, sitout = true where user_id <> v_room.dealer_id and not ready;
+    update room set updated_at = now() where true;
     return;
   end if;
   -- quá giờ mà chưa đủ 16: tự rút từng lá (cách nhau ít nhất 2 giây) cho tới khi đủ

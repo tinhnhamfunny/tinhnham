@@ -78,6 +78,7 @@ const label = h => ({ xibang: 'Xì bàng', xidach: 'Xì dách', ngulinh: 'Ngũ l
 const R = () => db.room, seatOf = u => db.seats.find(s => s.user_id === u);
 const fail = m => { throw new Error(m); };
 const TURN_LIMIT = +process.env.TURN_LIMIT || 60, DEALER_LIMIT = +process.env.DEALER_LIMIT || 90, VOTE_LIFE = +process.env.VOTE_LIFE || 45; // giây
+const READY_LIMIT = +process.env.READY_LIMIT || 20; // giây chờ nhà con bấm sẵn sàng
 const AUTO_STAY = +process.env.AUTO_STAY || 30; // chờ thêm chừng này giây sau khi quá giờ thì tự dằn
 const touch = () => {
   db.room.updated_at = new Date().toISOString();
@@ -220,6 +221,7 @@ const A = {
     if (yes) {
       if (R().ready_open) { if (old) old.ready = false; Object.assign(seatOf(u), { ready: true, sitout: false }); }
       R().dealer_id = u;
+      if (R().ready_open) R().turn_since = new Date().toISOString();
     }
     R().dealer_offer = null; touch();
     A.send_message(u, { p_body: yes ? '👑 Mình nhận làm cái' : '🙅 Mình không nhận làm cái' });
@@ -230,7 +232,7 @@ const A = {
     if (db.seats.length < 2) fail('Cần ít nhất 2 người trên bàn');
     db.seats.forEach(s => { Object.assign(s, { sitout: false, ready: s.user_id === R().dealer_id, in_round: false, status: 'waiting', card_count: 0, revealed: false, result: null, amount: null }); });
     for (const k in db.hands) db.hands[k] = [];   // xoá bài và kết quả thắng/thua ván trước
-    R().phase = 'lobby'; R().turn_uid = null; R().ready_open = true; touch();
+    R().phase = 'lobby'; R().turn_uid = null; R().ready_open = true; touch(); R().turn_since = R().updated_at;
   },
   set_ready(u, a) {
     const s = seatOf(u);
@@ -410,6 +412,13 @@ const A = {
     if (!seatOf(u)) return false;
     const before = db.vote && db.vote.status, bid = db.vote && db.vote.id;
     expireVotes();
+    // mời sẵn sàng quá giờ: nhà con chưa bấm thì nghỉ ván này (chỉ khi đã có ít nhất 1 nhà con sẵn sàng)
+    if (R().ready_open && ['lobby', 'finished'].includes(R().phase) && elapsed() >= READY_LIMIT) {
+      const cons = db.seats.filter(x => x.user_id !== R().dealer_id), late = cons.filter(x => !x.ready);
+      if (late.length && cons.some(x => x.ready && !x.sitout)) {
+        late.forEach(x => { x.ready = true; x.sitout = true; }); touch(); changed(); return true;
+      }
+    }
     const tried = db.vote && db.vote.kind === 'dealer_timeout' && db.vote.round_no === R().round_no;
     if (!openVote() && !tried && R().phase === 'dealer' && elapsed() >= DEALER_LIMIT) {
       const el = db.seats.filter(x => x.in_round && x.user_id !== R().dealer_id && !x.result).map(x => x.user_id), bets = {};

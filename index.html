@@ -12,7 +12,7 @@
 <link rel="icon" href="logo.jpg">
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
-html,body{min-height:100%;max-width:100vw;overflow-x:hidden}
+html,body{min-height:100%;max-width:100vw;overflow-x:hidden;overscroll-behavior-y:none}
 body{font-family:"Segoe UI",Roboto,Arial,sans-serif;background:#10151c;color:#fff;display:flex;flex-direction:column;user-select:none;-webkit-tap-highlight-color:transparent}
 [hidden]{display:none!important}
 header{display:flex;align-items:center;justify-content:space-between;padding:8px 14px;background:#1a222d;border-bottom:2px solid #2b3747;gap:8px;flex-wrap:wrap}
@@ -305,7 +305,7 @@ input[type=range]{flex:1;accent-color:#ffd54a}
 .rsFoot .btn{flex:1;white-space:nowrap}
 @media(max-width:700px){#resultSheet{align-items:flex-end;padding:0}.rs{width:100%;max-height:78dvh;border-radius:18px 18px 0 0;padding-bottom:max(14px,env(safe-area-inset-bottom))}}
 /* nhãn thắng thua: nhỏ, nằm ở chân xấp bài để không che tên và số trên lá */
-.seat .badge{top:calc(var(--ch) + 30px);font-size:13px;padding:2px 9px;border-width:2px;border-radius:999px;transform:translate(-50%,-50%);animation:badgeOut 3.5s ease-in forwards}
+.seat .badge{top:calc(var(--ch) + 30px);font-size:13px;padding:2px 9px;border-width:2px;border-radius:999px;transform:translate(-50%,-50%);animation:badgeOut 5s ease-in forwards}
 @keyframes badgeOut{0%{opacity:0}8%,80%{opacity:1}100%{opacity:0;visibility:hidden}}
 .seat .badge.dealer{margin-top:17px;animation:none;opacity:1}
 /* bài đã lật: to và xòe hơn để cả bàn cùng xem */
@@ -313,6 +313,8 @@ input[type=range]{flex:1;accent-color:#ffd54a}
 .seat.open .card{margin-right:calc(var(--cw)*-.4)}
 .seat.open .cards{padding-right:calc(var(--cw)*.4)}
 @media(max-width:700px){.seat.open:not(.mine){--cw:38px;--ch:55px}}
+#timerLine.rdyclock{top:10px;left:auto;right:10px;transform:none}
+@media(max-width:700px){#timerLine.rdyclock{top:38px;left:8px;right:auto}}
 @keyframes bubbleIn{0%{opacity:0;transform:translateX(-50%) translateY(10px) scale(.4)}70%{opacity:1;transform:translateX(-50%) translateY(-3px) scale(1.06)}100%{opacity:1;transform:translateX(-50%) translateY(0) scale(1)}}
 @keyframes bubbleFloat{0%,100%{transform:translateX(-50%) translateY(0)}50%{transform:translateX(-50%) translateY(-3px)}}
 @media(max-width:700px){.bubble{font-size:11.5px;padding:5px 9px;max-width:min(160px,46vw);bottom:calc(100% + 7px)}}
@@ -451,7 +453,7 @@ body:not(.inapp) #chatFab{display:none!important}
 @media(max-width:700px){
   .table{min-height:clamp(470px,calc(100dvh - 250px),640px)}
   #dock{flex-direction:column;gap:6px;bottom:7px}
-  .dockBtns{top:50%;transform:translate(-50%,-50%)}
+  .dockBtns{top:50%;transform:translate(-50%,-50%);flex-direction:column;align-items:center}
   .dockBtns .btn{font-size:13px;padding:5px 11px}
   main>.table{order:1}main>#chatBox{order:2}main>.panel{order:3}main>.tabs{order:4}main>#tabMoney,main>#tabHist,main>#audioBox{order:5}
   #chatFab,#chatClose{display:none!important}
@@ -665,6 +667,7 @@ body:not(.inapp) #chatFab{display:none!important}
 <div class="modal" id="rulesModal"><div class="box">
   <h2>Luật chơi</h2>
   <ul>
+    <li>Cái mở ván, nhà con có <b>20 giây</b> để bấm <b>Sẵn sàng</b>; chưa bấm thì nghỉ ván đó (bấm Sẵn sàng trước khi chia bài để vào lại).</li>
     <li>Mỗi người 2 lá. Tụ con <b>Rút bài</b> hoặc <b>Dằn</b>; phải đủ <b>16 điểm</b> mới được dằn (trừ Ngũ linh).</li>
     <li><b>Đền bài</b> (chỉ nhà con): rút thành <b>28 điểm trở lên</b> thì thua cược của mình cho cái (kể cả khi cái quắc) và <b>trả cho từng nhà con không phạm</b> đúng số tiền họ cược. Nhà con không phạm được nhận tiền đền thay cho kết quả với cái. Hai người cùng phạm thì mỗi người trả đủ, không nhận của nhau.</li>
     <li>Quá giờ mà chưa đủ 16 điểm, hệ thống <b>tự rút</b> cho tới khi đủ. Đủ điểm rồi mà chờ thêm <b>30 giây</b> thì <b>tự bỏ qua</b> (tự dằn).</li>
@@ -876,7 +879,8 @@ $('#rstForm').onsubmit=async e=>{
 };
 async function gate(){
   const {data,error}=await sb.rpc('room_status');
-  if(error){showView('login');return}
+  // mạng chập chờn lúc mở lại trang: thử lại, không đẩy người đang đăng nhập về màn đăng nhập
+  if(error){toast('Mất kết nối, đang thử lại…');setTimeout(()=>{if(me)gate()},2500);return}
   if(data===true||(data&&data.member===true))boot();
   else{showView('room');$('#roomErr').textContent=''}
 }
@@ -886,8 +890,11 @@ $('#roomForm').onsubmit=async e=>{
   if(error){$('#roomErr').textContent=error.message;return}
   $('#roomPass').value='';boot();
 };
-$('#roomLogout').onclick=async()=>{await sb.auth.signOut();location.reload()};
-$('#logoutBtn').onclick=async()=>{await voiceLeave();await sb.auth.signOut();location.reload()};
+// chỉ đăng xuất máy này: mặc định của Supabase là đăng xuất mọi thiết bị, làm máy đang chơi bị văng ra
+$('#roomLogout').onclick=async()=>{await sb.auth.signOut({scope:'local'});location.reload()};
+$('#logoutBtn').onclick=async()=>{
+  if(!confirm('Thoát tài khoản?'))return;
+  await voiceLeave();await sb.auth.signOut({scope:'local'});location.reload()};
 sb.auth.onAuthStateChange((ev,session)=>{
   if(ev==='PASSWORD_RECOVERY'){recovering=true;showView('login');authTab('rs');$('#rsUser').hidden=true;$('#rsUser').required=false;$('#rsPass').hidden=false;$('#rsPass').required=true;$('#rsBtn').textContent='Lưu mật khẩu mới';return}
   if(session&&!me&&!recovering){me=session.user.id;gate()}
@@ -933,11 +940,12 @@ function sched(ev){
 }
 // điện thoại khoá màn hình / chuyển app có thể lỡ sự kiện: quay lại thì tải lại toàn bộ
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&S.room)load().catch(()=>{})});
+let dbChannel=null;
 async function boot(){
   showView('app');
   await load();
   if(!myseat())await rpc('join_room'); // tự vào bàn khi đăng nhập (phòng duy nhất)
-  sb.channel('xd-db').on('postgres_changes',{event:'*',schema:'public'},sched).subscribe();
+  if(!dbChannel)dbChannel=sb.channel('xd-db').on('postgres_changes',{event:'*',schema:'public'},sched).subscribe();
 }
 
 async function rpc(name,args){
@@ -980,7 +988,19 @@ const CROWN='<svg class="crownHat" viewBox="0 0 120 24" preserveAspectRatio="non
   +'<g fill="#e53935" stroke="#fff3b0" stroke-width="1"><ellipse cx="4" cy="5" rx="3.2" ry="3.6"/><ellipse cx="60" cy="4" rx="3.6" ry="3.8"/><ellipse cx="116" cy="5" rx="3.2" ry="3.6"/></g>'
   +'<g fill="#1e88e5"><ellipse cx="38" cy="19" rx="2.6" ry="2.4"/><ellipse cx="82" cy="19" rx="2.6" ry="2.4"/></g><ellipse cx="60" cy="18" rx="3.4" ry="3" fill="#e53935"/></svg>';
 // số tiền cộng/trừ chỉ hiện vài giây rồi ẩn để nhìn rõ bài; nhớ lúc hiện đầu tiên để vẽ lại không bị lặp
-const BADGE_S=3.5,badgeAt=new Map();
+const BADGE_S=5,badgeAt=new Map();
+// ván vừa xong: khoá nút "Ván mới" đủ BADGE_S giây để cả bàn kịp xem thắng thua
+const finAt={round:null,at:0};
+function lockNew(){
+  const R=S.room;if(!R)return;
+  if(R.phase!=='finished'){finAt.round=null;return}
+  if(finAt.round!==R.round_no){finAt.round=R.round_no;finAt.at=Date.now()}
+  const left=Math.ceil(BADGE_S-(Date.now()-finAt.at)/1000);
+  for(const b of [$('#newBtn'),$('#rsNew')]){
+    b.textContent=left>0?`⏳ Ván mới (${left}s)`:'🆕 Ván mới';
+    b.disabled=left>0||busy||S.seats.length<2;
+  }
+}
 function seatHTML(seat){
   // đã bấm "Ván mới": ẩn hẳn bài / kết quả / tiền của ván trước (kể cả dữ liệu cũ còn sót)
   if(S.room.ready_open&&(S.room.phase==='lobby'||S.room.phase==='finished'))seat=Object.assign({},seat,{in_round:false,result:null,amount:null,card_count:0,revealed:false});
@@ -1011,7 +1031,7 @@ function seatHTML(seat){
   if(seat.in_round&&seat.result&&(!isDealer||fin)){
     // nhãn trên ghế ghi gọn số tiền; đủ chi tiết ở bảng kết quả
     const sh=(seat.amount>0?'+':seat.amount<0?'−':'')+shortMoney(Math.abs(seat.amount||0));
-    const t={win:sh,lose:sh,push:'HÒA',dealer:sh}[seat.result];
+    const t={win:sh,lose:sh,push:'HÒA',dealer:seat.amount?sh:'HÒA'}[seat.result];
     const bk=uid+':'+R.round_no;if(!badgeAt.has(bk))badgeAt.set(bk,Date.now());
     const age=(Date.now()-badgeAt.get(bk))/1000;
     if(age<BADGE_S||(isDealer&&fin))badge=`<div class="badge ${seat.result==='dealer'?'dealer':seat.result}" style="animation-delay:-${age.toFixed(2)}s">${t}</div>`;
@@ -1128,8 +1148,22 @@ function applyBubbles(){
   });
   fitBubbles();
 }
-setInterval(()=>{if(S.room){applyBubbles();updateTimers();renderVote()}},1000);
-let lastTick=0,lastAuto=0;
+setInterval(()=>{if(S.room){applyBubbles();updateTimers();renderVote();lockNew()}},1000);
+const READY_S=20;
+let lastTick=0,lastAuto=0,lastReady=0,wasOut=false;
+// đang mời sẵn sàng: đếm ngược, hết giờ thì nhờ máy chủ cho người chưa bấm nghỉ ván này
+function readyClock(el){
+  const R=S.room,tl=$('#timerLine'),ms=myseat();
+  const out=!!(ms&&R.ready_open&&ms.sitout);
+  if(out&&!wasOut)toast('⏭ Chưa bấm sẵn sàng nên nghỉ ván này');
+  wasOut=out;
+  if(!ms||!R.ready_open||(R.phase!=='lobby'&&R.phase!=='finished'))return;
+  const cons=S.seats.filter(x=>x.user_id!==R.dealer_id);
+  if(!cons.some(x=>!x.ready))return;
+  const left=Math.ceil(READY_S-el);
+  if(left>0){tl.hidden=false;tl.className='rdyclock'+(left<=5?' warn':'');tl.textContent=`⏳ Sẵn sàng ${left}s`}
+  else if(cons.some(x=>x.ready&&!x.sitout)&&Date.now()-lastReady>3000){lastReady=Date.now();sb.rpc('tick')}
+}
 // chỉ cho cái bỏ qua / xử thua khi người đang rút đã quá giờ và chưa có phiếu nào đang mở
 function turnLate(){
   const R=S.room;if(!R||!R.turn_since)return false;
@@ -1151,6 +1185,7 @@ function updateTimers(){
       tl.textContent=innerWidth<700?`⏰ Tự bỏ qua ${s}s`:`⏰ Tự bỏ qua sau ${s}s – bấm Dằn`;
     }else tl.textContent=innerWidth<700?(left>0?`⏳ ${left}s`:`⏰ +${-left}s`):(left>0?`⏳ ${who} còn ${left}s`:`⏰ ${who} đã quá giờ ${-left}s`);
   }
+  readyClock(el);
   const sk=$('#skipBtn'),ff=$('#forfeitBtn');
   const dOn=!!myseat()&&isDealer&&R.phase==='playing'&&R.turn_uid&&R.turn_uid!==me,late=dOn&&turnLate();
   sk.hidden=ff.hidden=!late;if(late){sk.disabled=ff.disabled=false}
@@ -1356,7 +1391,7 @@ function renderResult(){
     box.innerHTML=(mine.amount?signed(mine.amount):'0đ')+`<small>${me===dealer?'Tổng doanh thu làm cái':'Bài của bạn: '+esc(mine.hand)}</small>`;
   }
   $('#rsNew').hidden=!(me===R.dealer_id||(S.profiles[me]||{}).is_admin);
-  $('#rsNew').disabled=busy||S.seats.length<2;
+  lockNew();
 }
 const closeResult=()=>{rsState.open=false;renderResult()};
 $('#rsClose').onclick=$('#rsHide').onclick=closeResult;
@@ -1378,12 +1413,14 @@ function updateButtons(){
   show('#newBtn',!!ms&&lob&&(isDealer||admin)&&!ro);
   $('#newBtn').disabled=busy||S.seats.length<2;
   $('#newBtn').textContent=R.phase==='finished'?'🆕 Ván mới':'🆕 Mở ván – mời sẵn sàng';
+  lockNew();
   show('#startBtn',!!ms&&lob&&(isDealer||admin)&&ro);
   $('#startBtn').disabled=busy||S.seats.length<2||rdy<others.length;
   $('#startBtn').textContent=`🃏 Chia bài (${rdy}/${others.length})`;$('#startBtn').title='Số nhà con đã sẵn sàng';
   show('#readyBtn',!!ms&&lob&&ro&&!isDealer&&offerUid()!==me);
-  $('#readyBtn').textContent=ms&&ms.ready?'↩ Huỷ sẵn sàng':'✅ Sẵn sàng';
-  $('#readyBtn').className='btn '+(ms&&ms.ready?'b-gray':'b-hit');
+  const imIn=!!(ms&&ms.ready&&!ms.sitout);
+  $('#readyBtn').textContent=imIn?'↩ Huỷ sẵn sàng':'✅ Sẵn sàng';
+  $('#readyBtn').className='btn '+(imIn?'b-gray':'b-hit');
   const myTurn=ms&&R.phase==='playing'&&R.turn_uid===me&&ms.in_round&&ms.status==='playing';
   const dTurn=ms&&R.phase==='dealer'&&isDealer;
   show('#hitBtn',myTurn||dTurn);show('#stayBtn',myTurn||dTurn);
@@ -1456,10 +1493,10 @@ function renderHist(){
 
 /* ---------- events ---------- */
 $('#joinBtn').onclick=()=>rpc('join_room');
-$('#leaveBtn').onclick=()=>rpc('leave_room');
+$('#leaveBtn').onclick=()=>{if(confirm('Rời khỏi bàn?'))rpc('leave_room')};
 $('#startBtn').onclick=()=>rpc('start_round');
 $('#newBtn').onclick=()=>rpc('new_round');
-$('#readyBtn').onclick=()=>rpc('set_ready',{p_ready:!(myseat()&&myseat().ready)});
+$('#readyBtn').onclick=()=>{const m=myseat();rpc('set_ready',{p_ready:!(m&&m.ready&&!m.sitout)})};
 $('#betChips').onclick=e=>{const b=e.target.closest('[data-bet]');if(b)rpc('set_bet',{p_bet:+b.dataset.bet})};
 $('#dirBtn').onclick=()=>rpc('set_direction',{p_dir:S.room.direction==='ccw'?'cw':'ccw'});
 $('#resetBtn').onclick=()=>{
