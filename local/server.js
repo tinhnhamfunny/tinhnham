@@ -154,6 +154,7 @@ function applyVote(v) {
     ledgerRow(v.target_uid, -bet, 'lose', 'Quá giờ, bị xử thua', '—', R().round_no);
     Object.assign(s, { result: 'lose', amount: -bet, status: 'stayed' });
     if (R().turn_uid === v.target_uid) advance();
+    finishIfDone();
   } else if (v.kind === 'dealer_timeout') {
     if (R().phase !== 'dealer') return closeVote('rejected');
     db.seats.filter(x => x.in_round && x.user_id !== R().dealer_id && !x.result).forEach(x => {
@@ -264,7 +265,7 @@ const A = {
       Object.assign(s, { in_round: true, status: 'playing', card_count: 2, revealed: false, result: null, amount: null });
     }
     if (openVote() && openVote().kind !== 'dealer_cancel') closeVote('rejected');
-    R().ready_open = false; R().dealer_offer = null; db.seats.forEach(s => { s.ready = false; });
+    R().ready_open = false; R().dealer_offer = null; db.seats.forEach(s => { s.ready = false; if (s.user_id === R().dealer_id) s.sitout = false; });
     R().phase = 'playing'; R().round_no++; touch();
     if (['xibang', 'xidach'].includes(hand(db.hands[R().dealer_id]).t)) return settle();
     for (const s of db.seats) if (s.user_id !== R().dealer_id && ['xibang', 'xidach'].includes(hand(db.hands[s.user_id]).t)) s.status = 'stayed';
@@ -381,6 +382,8 @@ const A = {
   },
   nudge(u, a) {
     const L = ['Nhanh đi rồi quát!', 'Sao lâu quá vậy?', 'Nghĩ gì mà lâu thế, dằn đi!', 'Quát rồi mà suy nghĩ cho lâu...', 'Ngủ gật hả bạn ơi?', 'Mau lên, tui đói bụng rồi!'];
+    if (!seatOf(u)) fail('Bạn chưa ngồi bàn');
+    if (db.messages.some(m => m.user_id === u && m.kind === 'nudge' && Date.now() - new Date(m.created_at).getTime() < 3000)) fail('Giục từ từ thôi, đợi vài giây');
     db.messages.push({ id: ++db.msgSeq, user_id: u, body: L[crypto.randomInt(L.length)], kind: 'nudge', target: a.p_uid, created_at: new Date().toISOString() });
     db.messages = db.messages.slice(-200);
   },
@@ -419,7 +422,8 @@ const A = {
         late.forEach(x => { x.ready = true; x.sitout = true; }); touch(); changed(); return true;
       }
     }
-    const tried = db.vote && db.vote.kind === 'dealer_timeout' && db.vote.round_no === R().round_no;
+    const tried = db.vote && db.vote.kind === 'dealer_timeout' && db.vote.round_no === R().round_no
+      && Date.now() - new Date(db.vote.closed_at || Date.now()).getTime() < 60000;
     if (!openVote() && !tried && R().phase === 'dealer' && elapsed() >= DEALER_LIMIT) {
       const el = db.seats.filter(x => x.in_round && x.user_id !== R().dealer_id && !x.result).map(x => x.user_id), bets = {};
       db.seats.forEach(x => bets[x.user_id] = x.bet || 10000);
@@ -440,6 +444,7 @@ const A = {
   reset_round(u) {
     if (!(u === R().dealer_id || isAdmin(u))) fail('Chỉ nhà cái hoặc admin được huỷ ván');
     if (openVote() && openVote().kind !== 'dealer_cancel') closeVote('rejected');
+    if (['playing', 'dealer'].includes(R().phase)) A.send_message(u, { p_body: '🛑 Mình vừa huỷ ván đang chơi' });
     if (u === R().dealer_id && ['playing', 'dealer'].includes(R().phase)) {
       const el = db.seats.filter(x => x.in_round && x.user_id !== u && !x.result).map(x => x.user_id), bets = {};
       db.seats.forEach(x => bets[x.user_id] = x.bet || 10000);

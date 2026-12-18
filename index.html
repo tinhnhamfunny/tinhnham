@@ -314,7 +314,7 @@ input[type=range]{flex:1;accent-color:#ffd54a}
 .seat.open .cards{padding-right:calc(var(--cw)*.4)}
 @media(max-width:700px){.seat.open:not(.mine){--cw:38px;--ch:55px}}
 #timerLine.rdyclock{top:10px;left:auto;right:10px;transform:none}
-@media(max-width:700px){#timerLine.rdyclock{top:38px;left:8px;right:auto}}
+@media(max-width:700px){#timerLine.rdyclock,#timerLine.rdyclock.late{top:38px;bottom:auto;left:8px;right:auto}}
 @keyframes bubbleIn{0%{opacity:0;transform:translateX(-50%) translateY(10px) scale(.4)}70%{opacity:1;transform:translateX(-50%) translateY(-3px) scale(1.06)}100%{opacity:1;transform:translateX(-50%) translateY(0) scale(1)}}
 @keyframes bubbleFloat{0%,100%{transform:translateX(-50%) translateY(0)}50%{transform:translateX(-50%) translateY(-3px)}}
 @media(max-width:700px){.bubble{font-size:11.5px;padding:5px 9px;max-width:min(160px,46vw);bottom:calc(100% + 7px)}}
@@ -391,11 +391,26 @@ input[type=range]{flex:1;accent-color:#ffd54a}
   header,.betTray.onTable,.rdy{backdrop-filter:none}
   header{background:#1a222d}
   .mini[data-check]{animation:none}
+  .slot.act .av,.rdy.wait i,#timerLine.late{animation:none}
+  .bubble{animation:bubbleIn .42s cubic-bezier(.2,1.6,.4,1)}
 }
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-iteration-count:1!important}}
 /* đông người: bàn cao hơn để hai cột ghế không đè nhau; thông báo giữa bàn không lấn sang cột ghế */
-.table.many{min-height:clamp(580px,calc(100dvh - 220px),720px)}
+.table.many{min-height:clamp(620px,calc(100dvh - 180px),760px)}
 @media(min-width:701px){#msg{max-width:44%}}
 @media(max-width:700px){.table.many{min-height:clamp(560px,calc(100dvh - 250px),660px)}}
+/* nút Xét đè giữa xấp bài */
+.seat .cards{position:relative}
+.seat .chk{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:6;white-space:nowrap}
+.seat .chk .mini[data-check]{display:block;min-height:34px;padding:5px 11px;font-size:13px;box-shadow:0 3px 0 #a66f00,0 5px 10px rgba(0,0,0,.5);animation:none}
+.seat .chk .mini[data-check]:disabled{box-shadow:none}
+.table.many.crowd{min-height:850px}
+@media(min-width:701px){.table.many.crowd{min-height:980px}}
+/* đông người: hàng chip dưới bài gọn một dòng, bỏ chữ "Đang rút" thừa (người đang rút đã sáng và có bong bóng) */
+.table.many .seat:not(.active) .chipx.drawing{display:none}
+.table.many .seat:not(.mine) .info{flex-wrap:nowrap;max-width:none}
+.table.many .seat:not(.mine) .info .chipx{padding:2px 6px;font-size:10.5px;white-space:nowrap}
+@media(max-width:700px){.table.many .dockBtns .btn{font-size:12px;padding:4px 7px;min-height:34px}.table.many .seat .name{max-width:108px}}
 /* màn hình rộng: chat nằm cột bên phải, luôn thấy khi chơi */
 @media(min-width:1180px){
   main{max-width:1560px;display:grid;grid-template-columns:minmax(0,1fr) 380px;grid-template-areas:"tbl cht" "pnl cht" "tbs cht" "mny cht" "hst cht" "aud cht";grid-template-rows:auto;align-items:start;column-gap:14px}
@@ -717,7 +732,13 @@ if(noCfg){
   let ok=false;try{ok=(await fetch('/api/ping')).ok}catch(e){}
   if(!ok||!window.XD_LOCAL){$('#setup').hidden=false;return;}
   sb=XD_LOCAL.createClient();
-}else sb=supabase.createClient(C.SUPABASE_URL,C.SUPABASE_ANON_KEY);
+}else{
+  // mạng yếu: yêu cầu treo quá 15 giây thì huỷ, để nút và bàn không bị đứng mãi
+  const timedFetch=(url,opt={})=>{const c=new AbortController(),t=setTimeout(()=>c.abort(),15000);
+    if(opt.signal)opt.signal.addEventListener('abort',()=>c.abort());
+    return fetch(url,Object.assign({},opt,{signal:c.signal})).finally(()=>clearTimeout(t))};
+  sb=supabase.createClient(C.SUPABASE_URL,C.SUPABASE_ANON_KEY,{global:{fetch:timedFetch}});
+}
 
 let me=null; // user id
 const S={profiles:{},room:null,seats:[],hands:{},ledger:[],pairs:[],revenue:[],messages:[],stake:10000};
@@ -941,11 +962,21 @@ function sched(ev){
 // điện thoại khoá màn hình / chuyển app có thể lỡ sự kiện: quay lại thì tải lại toàn bộ
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&S.room)load().catch(()=>{})});
 let dbChannel=null;
+// đường truyền trực tiếp rớt hoặc lỡ sự kiện: tự tải lại để bàn không đứng hình
+let live=null,lastSync=Date.now();
+setInterval(()=>{
+  if(document.hidden||!S.room||!me)return;
+  const playing=S.room.phase==='playing'||S.room.phase==='dealer';
+  if(Date.now()-lastSync<(live===false?5000:playing?20000:60000))return;
+  lastSync=Date.now();load(['room','seats','hands','votes','messages']).catch(()=>{});
+},5000);
+window.addEventListener('online',()=>{if(S.room)load().catch(()=>{})});
 async function boot(){
   showView('app');
   await load();
   if(!myseat())await rpc('join_room'); // tự vào bàn khi đăng nhập (phòng duy nhất)
-  if(!dbChannel)dbChannel=sb.channel('xd-db').on('postgres_changes',{event:'*',schema:'public'},sched).subscribe();
+  if(!dbChannel)dbChannel=sb.channel('xd-db').on('postgres_changes',{event:'*',schema:'public'},sched)
+    .subscribe(s=>{const was=live;live=s==='SUBSCRIBED';if(live&&was===false)load().catch(()=>{})});
 }
 
 async function rpc(name,args){
@@ -997,7 +1028,7 @@ function lockNew(){
   if(finAt.round!==R.round_no){finAt.round=R.round_no;finAt.at=Date.now()}
   const left=Math.ceil(BADGE_S-(Date.now()-finAt.at)/1000);
   for(const b of [$('#newBtn'),$('#rsNew')]){
-    b.textContent=left>0?`⏳ Ván mới (${left}s)`:'🆕 Ván mới';
+    const tx=left>0?`⏳ Ván mới (${left}s)`:'🆕 Ván mới';if(b.textContent!==tx)b.textContent=tx;
     b.disabled=left>0||busy||S.seats.length<2;
   }
 }
@@ -1023,7 +1054,7 @@ function seatHTML(seat){
   if(showFace){const h=info(hand);chip=`<span class="chipx ${h.t==='bust'||h.t==='low'?'bad':(h.t==='normal'?'':'good')}">${label(h)}</span>`}
   else if(count)chip=`<span class="chipx">${count} lá</span>`;
   let st='';
-  if(R.phase==='playing'&&seat.in_round&&!isDealer)st=`<span class="chipx">${STATUS[seat.status]||''}</span>`;
+  if(R.phase==='playing'&&seat.in_round&&!isDealer)st=`<span class="chipx${seat.status==='playing'?' drawing':''}">${STATUS[seat.status]||''}</span>`;
   else if(R.phase==='dealer'&&seat.in_round&&!isDealer&&!seat.result)st=`<span class="chipx">Chờ cái xét</span>`;
   else if(R.ready_open&&!isDealer&&(R.phase==='lobby'||R.phase==='finished'))st=seat.sitout?`<span class="rdy off"><i>⏭</i>Nghỉ ván này</span>`:seat.ready?`<span class="rdy ok"><i>✓</i>Sẵn sàng</span>`:`<span class="rdy wait"><i></i>Đang chờ…</span>`;
   else if(!seat.in_round&&R.phase!=='lobby')st=`<span class="chipx">${STATUS.waiting}</span>`;
@@ -1041,7 +1072,7 @@ function seatHTML(seat){
   const dLow=!dealerHand.length||info(dealerHand).t==='low';
   let act='';
   if(R.phase==='dealer'&&me===R.dealer_id&&!isDealer&&seat.in_round&&!seat.result)
-    act=`<button class="mini" data-check="${uid}" ${dLow||busy?'disabled':''} title="${dLow?'Cái cần ≥16 điểm mới được xét':''}">${dLow?'🔒 Cái cần ≥16 điểm':'🔍 Xét bài'}</button>`;
+    act=`<button class="mini" data-check="${uid}" ${dLow||busy?'disabled':''} title="${dLow?'Cái cần ≥16 điểm mới được xét':''}">${dLow?'🔒 ≥16':'🔍 Xét'}</button>`;
   else if(R.ready_open&&!isDealer&&!seat.ready&&(R.phase==='lobby'||R.phase==='finished')&&(me===R.dealer_id||(S.profiles[me]||{}).is_admin))
     act=`<button class="mini gray" data-skip="${uid}" ${busy?'disabled':''} title="Bỏ qua người này, ván này họ nghỉ">⏭ Bỏ qua</button>`;
   else if(active&&!isMe)act=`<button class="mini gray" data-nudge="${uid}">⏰ Giục</button>`;
@@ -1049,7 +1080,11 @@ function seatHTML(seat){
   const bet=seat.bet||10000;
   const betchip=!isDealer?`<span class="betchip c${bet/1000}" title="Cược ${bet.toLocaleString('vi-VN')}đ">${shortMoney(bet)}</span>`:'';
   const open=!active&&seat.in_round&&seat.revealed&&(R.phase==='dealer'||fin);
-  return `<div class="seat${active?' active':''}${isMe?' mine':''}${open?' open':''}" data-uid="${uid}"><div class="bubble" hidden></div><div class="name${isDealer?' boss':''}">${isDealer?CROWN:''}${(ordMap[uid]&&(R.phase==='playing'||R.phase==='dealer'))?`<span class="ord">${ordMap[uid]}</span>`:''}<span class="av">${esc(p.avatar)}</span><b>${esc(p.display_name)}${mic}</b></div><div class="cards${count?'':' empty'}">${cards}</div><div class="info">${betchip}${chip}${st}</div>${act?`<div class="info">${act}</div>`:''}${badge}</div>`;
+  // nút Xét nằm ngay trên xấp bài úp (không thêm hàng nên không đè người ngồi dưới); Bỏ qua thay chỗ chữ "Đang chờ"
+  let over='';
+  if(act.includes('data-check')){over=`<span class="chk">${act}</span>`;act='';st=''}
+  else if(act.includes('data-skip')){st=act;act=''}
+  return `<div class="seat${active?' active':''}${isMe?' mine':''}${open?' open':''}" data-uid="${uid}"><div class="bubble" hidden></div><div class="name${isDealer?' boss':''}">${isDealer?CROWN:''}${(ordMap[uid]&&(R.phase==='playing'||R.phase==='dealer'))?`<span class="ord">${ordMap[uid]}</span>`:''}<span class="av">${esc(p.avatar)}</span><b>${esc(p.display_name)}${mic}</b></div><div class="cards${count?'':' empty'}">${cards}${over}</div><div class="info">${betchip}${chip}${st}</div>${act?`<div class="info">${act}</div>`:''}${badge}</div>`;
 }
 const seatOf2=u=>S.seats.find(x=>x.user_id===u);
 let firstPaint=true;
@@ -1132,7 +1167,7 @@ function fitBubbles(){
 }
 window.addEventListener('resize',()=>{fitSlots();fitBubbles()});
 function applyBubbles(){
-  const now=Date.now();
+  const now=Date.now();let moved=false;
   document.querySelectorAll('.seat[data-uid]').forEach(el=>{
     const uid=el.dataset.uid,sn=snap[uid];let t='';
     const b=bubbles[uid];
@@ -1143,14 +1178,15 @@ function applyBubbles(){
       else{const L=isD?T.dwait:T.wait;t=L[Math.min(L.length-1,Math.floor((sec-8)/7))]}
     }
     const bu=el.querySelector('.bubble');
-    if(bu&&bu.textContent!==t){bu.textContent=t;bu.hidden=!t}
+    if(bu&&bu.textContent!==t){bu.textContent=t;bu.hidden=!t;moved=true}
     el.classList.toggle('speaking',voice.speaking.has(uid));
   });
-  fitBubbles();
+  if(moved)fitBubbles();   // chỉ đo lại vị trí khi nội dung đổi
 }
-setInterval(()=>{if(S.room){applyBubbles();updateTimers();renderVote();lockNew()}},1000);
+setInterval(()=>{if(S.room&&!document.hidden){applyBubbles();updateTimers();renderVote();lockNew()}},1000);
 // lệnh Supabase chỉ thật sự gửi đi khi có .then/await: thiếu là máy chủ không bao giờ xử lý quá giờ
-const tickServer=()=>sb.rpc('tick').then(r=>{if(r&&r.error)console.warn('tick:',r.error.message)},()=>{});
+let tickErr='';
+const tickServer=()=>sb.rpc('tick').then(r=>{tickErr=(r&&r.error&&r.error.message)||'';if(tickErr)console.warn('tick:',tickErr)},()=>{tickErr='Mất kết nối'});
 const READY_S=20;
 let lastTick=0,lastAuto=0,lastReady=0,wasOut=false;
 // đang mời sẵn sàng: đếm ngược, hết giờ thì nhờ máy chủ cho người chưa bấm nghỉ ván này
@@ -1163,8 +1199,12 @@ function readyClock(el){
   const cons=S.seats.filter(x=>x.user_id!==R.dealer_id);
   if(!cons.some(x=>!x.ready))return;
   const left=Math.ceil(READY_S-el);
-  if(left>0){tl.hidden=false;tl.className='rdyclock'+(left<=5?' warn':'');tl.textContent=`⏳ Sẵn sàng ${left}s`}
-  else if(cons.some(x=>x.ready&&!x.sitout)&&Date.now()-lastReady>3000){lastReady=Date.now();tickServer()}
+  if(left>0){tl.hidden=false;tl.className='rdyclock'+(left<=5?' warn':'');tl.textContent=innerWidth<700?`⏳ ${left}s`:`⏳ Sẵn sàng ${left}s`}
+  else if(cons.some(x=>x.ready&&!x.sitout)){
+    // hết giờ mà chưa được bỏ qua thì nói rõ đang làm gì / máy chủ báo lỗi gì, không im lặng
+    tl.hidden=false;tl.className='rdyclock late';tl.textContent=tickErr?'⚠ '+tickErr:'⏳ Đang bỏ qua…';
+    if(Date.now()-lastReady>3000){lastReady=Date.now();tickServer()}
+  }
 }
 // chỉ cho cái bỏ qua / xử thua khi người đang rút đã quá giờ và chưa có phiếu nào đang mở
 function turnLate(){
@@ -1202,6 +1242,7 @@ function updateTimers(){
   }
 }
 let lastVoteId=0,lastVoteSt='';
+const putHTML=(el,html)=>{if(el._html!==html){el._html=html;el.innerHTML=html}};
 function renderVote(){
   const box=$('#voteBox'),v=S.vote;
   if(!v||!myseat()){box.hidden=true;return}
@@ -1217,14 +1258,14 @@ function renderVote(){
   if(v.status==='open'){
     const can=v.eligible.includes(me)&&!(me in v.voters),mine=v.voters[me];
     box.hidden=false;box.className='open';
-    box.innerHTML=`<div class="vh"><div class="vav">${esc(av)}</div><div class="vtt"><div class="vt">⚖️ Bỏ phiếu xử thua</div><div class="vq">${esc(what)}</div></div></div>${bar}
+    putHTML(box,`<div class="vh"><div class="vav">${esc(av)}</div><div class="vtt"><div class="vt">⚖️ Bỏ phiếu xử thua</div><div class="vq">${esc(what)}</div></div></div>${bar}
       ${can?'<div class="vb"><button class="n" data-vote="0">👎 Bỏ qua</button><button class="y" data-vote="1">👍 Xử thua</button></div>'
-        :`<div class="vn">${v.eligible.includes(me)?'Bạn đã bỏ phiếu '+(mine?'👍':'👎')+' · chờ mọi người…':(me===v.target_uid?'Mọi người đang bỏ phiếu về bạn…':'Bạn không tham gia phiếu này')}</div>`}`;
+        :`<div class="vn">${v.eligible.includes(me)?'Bạn đã bỏ phiếu '+(mine?'👍':'👎')+' · chờ mọi người…':(me===v.target_uid?'Mọi người đang bỏ phiếu về bạn…':'Bạn không tham gia phiếu này')}</div>`}`);
   }else{
     const age=(Date.now()-new Date(v.closed_at).getTime())/1000;
     if(age>9){box.hidden=true;return}
     box.hidden=false;box.className=v.status;
-    box.innerHTML=`<div class="vh"><div class="vav">${v.status==='applied'?'✅':'❎'}</div><div class="vtt"><div class="vt">${v.status==='applied'?'Đã xử thua':'Không đủ phiếu'}</div><div class="vq">${esc(what.replace(/\?$/,''))}</div></div></div>${bar}`;
+    putHTML(box,`<div class="vh"><div class="vav">${v.status==='applied'?'✅':'❎'}</div><div class="vtt"><div class="vt">${v.status==='applied'?'Đã xử thua':'Không đủ phiếu'}</div><div class="vq">${esc(what.replace(/\?$/,''))}</div></div></div>${bar}`);
     if(v.id!==lastVoteId||v.status!==lastVoteSt){if(v.status==='applied')sfx.lose&&sfx.lose();}
   }
   lastVoteId=v.id;lastVoteSt=v.status;
@@ -1327,7 +1368,7 @@ function render(){
     const L=rows(a),Rr=rows(others.length-a).reverse();
     others.forEach((x,j)=>spot[x.user_id]=j<a?[50-dx,L[j]]:[50+dx,Rr[j-a]]);
   }
-  $('.table').classList.toggle('many',n>=6);
+  $('.table').classList.toggle('many',n>=6);$('.table').classList.toggle('crowd',n>=9);
   $('#ring').innerHTML=S.seats.map(seat=>{
     const [left,top]=spot[seat.user_id];
     return `<div class="slot${isActive(seat)?' act':''}" style="left:${left.toFixed(1)}%;top:${top.toFixed(1)}%">${seatHTML(seat)}</div>`;

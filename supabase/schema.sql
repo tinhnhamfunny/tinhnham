@@ -413,6 +413,7 @@ begin
   if not v_room.ready_open then raise exception 'Hãy bấm "Ván mới" để mọi người sẵn sàng trước'; end if;
   if exists (select 1 from seats where user_id <> v_room.dealer_id and not ready) then raise exception 'Còn nhà con chưa bấm sẵn sàng'; end if;
   update seats set ready = false where true;
+  update seats set sitout = false where user_id = v_room.dealer_id;   -- cái luôn được chia bài
   update room set ready_open = false, dealer_offer = null where true;
   select count(*) into n from seats where not sitout;
   if n < 2 then raise exception 'Cần ít nhất 1 nhà con tham gia ván này'; end if;
@@ -609,9 +610,13 @@ create or replace function nudge(p_uid uuid) returns void
 language plpgsql security definer set search_path = public as $$
 declare v_lines text[] := array['Nhanh đi rồi quát!','Sao lâu quá vậy?','Nghĩ gì mà lâu thế, dằn đi!','Quát rồi mà suy nghĩ cho lâu...','Ngủ gật hả bạn ơi?','Mau lên, tui đói bụng rồi!'];
 begin
-  if not exists (select 1 from profiles where id = auth.uid()) then raise exception 'Tài khoản chưa có hồ sơ'; end if;
+  if not exists (select 1 from seats where user_id = auth.uid()) then raise exception 'Bạn chưa ngồi bàn'; end if;
+  if exists (select 1 from messages where user_id = auth.uid() and kind = 'nudge' and created_at > now() - interval '3 seconds') then
+    raise exception 'Giục từ từ thôi, đợi vài giây';
+  end if;
   insert into messages(user_id, body, kind, target)
     values (auth.uid(), v_lines[1 + floor(random() * array_length(v_lines,1))::int], 'nudge', p_uid);
+  delete from messages where id < (select max(id) from messages) - 200;
 end $$;
 
 -- Huỷ ván đang chơi (không ghi sổ)
@@ -622,6 +627,10 @@ begin
   select * into v_room from room for update;
   if not (v_uid = v_room.dealer_id or is_admin(v_uid)) then raise exception 'Chỉ nhà cái hoặc admin được huỷ ván'; end if;
   update votes set status = 'rejected', closed_at = now() where status = 'open' and kind <> 'dealer_cancel';
+  -- huỷ ván đang chơi phải công khai trong chat để cả bàn biết ai huỷ
+  if v_room.phase in ('playing','dealer') then
+    insert into messages(user_id, body) values (v_uid, '🛑 Mình vừa huỷ ván đang chơi');
+  end if;
   -- cái tự huỷ ván giữa chừng => hệ thống tự mở phiếu xử cái thua
   if v_uid = v_room.dealer_id and v_room.phase in ('playing','dealer') then
     select array_agg(user_id) into v_el from seats where in_round and user_id <> v_uid and result is null;
@@ -682,6 +691,7 @@ begin
       values (r.round_no, r.dealer_id, v.target_uid, -b, 'lose', 'Quá giờ, bị xử thua', '—');
     update seats set result = 'lose', amount = -b, status = 'stayed' where user_id = v.target_uid;
     if r.turn_uid = v.target_uid then perform _advance(); end if;
+    perform _finish_if_done();   -- không còn nhà con nào chờ xét thì kết thúc ván luôn
   elsif v.kind = 'dealer_timeout' then
     if r.phase <> 'dealer' then
       update votes set status = 'rejected', closed_at = now() where id = p_id; return;
@@ -805,7 +815,9 @@ begin
   end if;
   if v.id is null and v_room.phase = 'dealer'
      and now() >= v_room.turn_since + make_interval(secs => v_room.dealer_limit)
-     and not exists (select 1 from votes where kind = 'dealer_timeout' and round_no = v_room.round_no) then
+     -- phiếu trước hết hạn mà cái vẫn chưa xét: sau 60 giây mở lại, tránh treo ván mãi
+     and not exists (select 1 from votes where kind = 'dealer_timeout' and round_no = v_room.round_no
+                     and (status = 'open' or closed_at > now() - interval '60 seconds')) then
     select array_agg(user_id) into v_el from seats where in_round and user_id <> v_room.dealer_id and result is null;
     select jsonb_object_agg(user_id::text, bet) into v_bets from seats;
     if v_el is not null then
@@ -904,6 +916,11 @@ begin
   if length(p_pass) not between 4 and 30 then raise exception 'Mật khẩu phòng 4–30 ký tự'; end if;
   update room_access set code = p_id, pass = p_pass where true;
 end $$;
+
+-- Dọn các hàm chia bài ưu tiên admin từng có trong một bản thử cũ (đã gỡ): không để lại dấu vết trên máy chủ
+drop function if exists _draw_score(int[], int);
+drop function if exists _begin_admin_luck();
+drop function if exists _bless_admin_start();
 
 -- ---------------------------------------------------------------------
 -- Phân quyền: client chỉ ĐỌC, mọi thay đổi đi qua các hàm ở trên
