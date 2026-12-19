@@ -80,6 +80,7 @@ const fail = m => { throw new Error(m); };
 const TURN_LIMIT = +process.env.TURN_LIMIT || 60, DEALER_LIMIT = +process.env.DEALER_LIMIT || 90, VOTE_LIFE = +process.env.VOTE_LIFE || 45; // giây
 const READY_LIMIT = +process.env.READY_LIMIT || 20; // giây chờ nhà con bấm sẵn sàng
 const AUTO_STAY = +process.env.AUTO_STAY || 30; // chờ thêm chừng này giây sau khi quá giờ thì tự dằn
+const DEAL_WAIT = 1.5, NEXT_WAIT = 8;           // giây: đủ sẵn sàng rồi chia bài / xem kết quả rồi sang ván mới
 const touch = () => {
   db.room.updated_at = new Date().toISOString();
   const k = db.room.phase + '|' + db.room.turn_uid;
@@ -98,6 +99,20 @@ function advance() {
     if (s.in_round && s.status === 'playing') { R().turn_uid = s.user_id; touch(); return; }
   }
   R().phase = 'dealer'; R().turn_uid = R().dealer_id; touch();
+  checkSpecials();
+}
+const isSpecial = u => ['xibang', 'xidach'].includes(hand(db.hands[u]).t);
+// Nhà con xì dách / xì bàng: tự xét khi mọi người đã rút xong (lúc đó mới biết ai đền bài), cái không phải xét tay
+function checkSpecials() {
+  const list = db.seats.filter(s => s.in_round && s.user_id !== R().dealer_id && !s.result && isSpecial(s.user_id));
+  if (!list.length) return;
+  list.forEach(s => check(s.user_id));
+  if (db.seats.some(s => s.in_round && s.user_id !== R().dealer_id && !s.result)) {
+    // còn người chờ xét: chưa lộ bài cái
+    seatOf(R().dealer_id).revealed = false;
+    db.ledger.filter(l => l.round_no === R().round_no && list.some(s => s.user_id === l.player_id)).forEach(l => { l.dealer_hand = '—'; });
+  }
+  finishIfDone();
 }
 function check(u) {
   const s = seatOf(u); if (!s || s.result) return;
@@ -132,6 +147,55 @@ function settle() {
   db.seats.filter(s => s.in_round && s.user_id !== R().dealer_id && !s.result).forEach(s => check(s.user_id));
   finishIfDone();
 }
+/* ---------- tự động mở ván & chia bài ---------- */
+const betweenRounds = () => ['lobby', 'finished'].includes(R().phase);
+function openRound() {
+  if (!betweenRounds()) fail('Ván đang diễn ra');
+  if (db.seats.length < 2) fail('Cần ít nhất 2 người trên bàn');
+  db.seats.forEach(s => { Object.assign(s, { sitout: false, ready: s.user_id === R().dealer_id, in_round: false, status: 'waiting', card_count: 0, revealed: false, result: null, amount: null }); });
+  for (const k in db.hands) db.hands[k] = [];   // xoá bài và kết quả thắng/thua ván trước
+  R().phase = 'lobby'; R().turn_uid = null; R().ready_open = true; touch(); R().turn_since = R().updated_at;
+}
+function dealRound() {
+  if (!betweenRounds()) fail('Ván đang diễn ra');
+  if (db.seats.length < 2) fail('Cần ít nhất 2 người trên bàn');
+  if (!R().ready_open) fail('Chưa mở ván mới');
+  if (db.seats.some(s => s.user_id !== R().dealer_id && !s.ready)) fail('Còn nhà con chưa bấm sẵn sàng');
+  if (!seatOf(R().dealer_id)) fail('Nhà cái chưa ngồi bàn');
+  db.deck = [...Array(52).keys()];
+  for (let i = 51; i > 0; i--) { const j = crypto.randomInt(i + 1); [db.deck[i], db.deck[j]] = [db.deck[j], db.deck[i]]; }
+  if (db.seats.filter(s => !s.sitout).length < 2) fail('Cần ít nhất 1 nhà con tham gia ván này');
+  for (const s of db.seats) {
+    if (s.sitout) { db.hands[s.user_id] = []; Object.assign(s, { in_round: false, status: 'waiting', card_count: 0, revealed: false, result: null, amount: null }); continue; }
+    db.hands[s.user_id] = [db.deck.pop(), db.deck.pop()];
+    Object.assign(s, { in_round: true, status: 'playing', card_count: 2, revealed: false, result: null, amount: null });
+  }
+  if (openVote() && openVote().kind !== 'dealer_cancel') closeVote('rejected');
+  R().ready_open = false; R().dealer_offer = null; db.seats.forEach(s => { s.ready = false; if (s.user_id === R().dealer_id) s.sitout = false; });
+  R().phase = 'playing'; R().round_no++; touch();
+  if (isSpecial(R().dealer_id)) return settle();
+  // nhà con xì dách / xì bàng: mở bài ngay, khỏi rút
+  for (const s of db.seats) if (s.in_round && s.user_id !== R().dealer_id && isSpecial(s.user_id)) Object.assign(s, { status: 'stayed', revealed: true });
+  advance();
+}
+function dealDue() {
+  if (!R().ready_open || !betweenRounds() || R().dealer_offer || !seatOf(R().dealer_id)) return false;
+  const cons = db.seats.filter(x => x.user_id !== R().dealer_id);
+  return cons.every(x => x.ready) && cons.some(x => !x.sitout) && Date.now() - new Date(R().updated_at).getTime() >= DEAL_WAIT * 1000;
+}
+function nextDue() {
+  if (R().ready_open || !betweenRounds() || db.seats.length < 2) return false;
+  let wait = 3;
+  if (R().phase === 'finished') {
+    wait = NEXT_WAIT;
+    // ván kết thúc ngay khi chia (xì dách / xì bàng): chừa thêm thời gian chiếu cảnh chia bài và mở bài
+    const inR = db.seats.filter(x => x.in_round), special = x => (db.hands[x.user_id] || []).length === 2 && isSpecial(x.user_id);
+    const d = inR.find(x => x.user_id === R().dealer_id);
+    if ((d && special(d)) || inR.every(x => x === d || special(x))) wait += inR.length + 3;
+  }
+  return elapsed() >= wait;
+}
+
 /* ---------- quá giờ & bỏ phiếu xử thua ---------- */
 const elapsed = () => (Date.now() - new Date(R().turn_since || Date.now()).getTime()) / 1000;
 const openVote = () => db.vote && db.vote.status === 'open' ? db.vote : null;
@@ -229,17 +293,26 @@ const A = {
   },
   new_round(u) {
     if (!(u === R().dealer_id || isAdmin(u))) fail('Chỉ nhà cái mới được mở ván mới');
-    if (!['lobby', 'finished'].includes(R().phase)) fail('Ván đang diễn ra');
-    if (db.seats.length < 2) fail('Cần ít nhất 2 người trên bàn');
-    db.seats.forEach(s => { Object.assign(s, { sitout: false, ready: s.user_id === R().dealer_id, in_round: false, status: 'waiting', card_count: 0, revealed: false, result: null, amount: null }); });
-    for (const k in db.hands) db.hands[k] = [];   // xoá bài và kết quả thắng/thua ván trước
-    R().phase = 'lobby'; R().turn_uid = null; R().ready_open = true; touch(); R().turn_since = R().updated_at;
+    openRound();
   },
   set_ready(u, a) {
     const s = seatOf(u);
     if (!s || !R().ready_open || !['lobby', 'finished'].includes(R().phase)) fail('Chưa mở ván mới');
     if (u === R().dealer_id) fail('Cái không cần bấm sẵn sàng');
     s.ready = a.p_ready !== false; if (s.ready) s.sitout = false;
+    touch();   // mốc chờ trước khi tự chia bài
+  },
+  kick_player(u, a) {
+    if (!(u === R().dealer_id || isAdmin(u))) fail('Chỉ nhà cái mới được mời rời bàn');
+    const s = seatOf(a.p_uid);
+    if (!s || a.p_uid === R().dealer_id || a.p_uid === u) fail('Không mời người này rời bàn được');
+    if (s.in_round && ['playing', 'dealer'].includes(R().phase)) fail('Người này đang giữa ván, chưa mời rời được');
+    db.seats = db.seats.filter(x => x !== s); db.hands[a.p_uid] = [];
+    if (R().dealer_offer === a.p_uid) R().dealer_offer = null;
+    const nm = db.profiles[a.p_uid].display_name;
+    db.messages.push({ id: ++db.msgSeq, user_id: u, body: '🚪 Mình mời ' + nm + ' rời bàn', kind: 'kick', target: a.p_uid, created_at: new Date().toISOString() });
+    db.messages = db.messages.slice(-200);
+    touch();
   },
   skip_unready(u, a) {
     if (!(u === R().dealer_id || isAdmin(u))) fail('Chỉ nhà cái mới được bỏ qua nhà con');
@@ -251,25 +324,7 @@ const A = {
   },
   start_round(u) {
     if (!(u === R().dealer_id || isAdmin(u))) fail('Chỉ nhà cái mới được chia bài');
-    if (!['lobby', 'finished'].includes(R().phase)) fail('Ván đang diễn ra');
-    if (db.seats.length < 2) fail('Cần ít nhất 2 người trên bàn');
-    if (!R().ready_open) fail('Hãy bấm "Ván mới" để mọi người sẵn sàng trước');
-    if (db.seats.some(s => s.user_id !== R().dealer_id && !s.ready)) fail('Còn nhà con chưa bấm sẵn sàng');
-    if (!seatOf(R().dealer_id)) fail('Nhà cái chưa ngồi bàn');
-    db.deck = [...Array(52).keys()];
-    for (let i = 51; i > 0; i--) { const j = crypto.randomInt(i + 1); [db.deck[i], db.deck[j]] = [db.deck[j], db.deck[i]]; }
-    if (db.seats.filter(s => !s.sitout).length < 2) fail('Cần ít nhất 1 nhà con tham gia ván này');
-    for (const s of db.seats) {
-      if (s.sitout) { db.hands[s.user_id] = []; Object.assign(s, { in_round: false, status: 'waiting', card_count: 0, revealed: false, result: null, amount: null }); continue; }
-      db.hands[s.user_id] = [db.deck.pop(), db.deck.pop()];
-      Object.assign(s, { in_round: true, status: 'playing', card_count: 2, revealed: false, result: null, amount: null });
-    }
-    if (openVote() && openVote().kind !== 'dealer_cancel') closeVote('rejected');
-    R().ready_open = false; R().dealer_offer = null; db.seats.forEach(s => { s.ready = false; if (s.user_id === R().dealer_id) s.sitout = false; });
-    R().phase = 'playing'; R().round_no++; touch();
-    if (['xibang', 'xidach'].includes(hand(db.hands[R().dealer_id]).t)) return settle();
-    for (const s of db.seats) if (s.user_id !== R().dealer_id && ['xibang', 'xidach'].includes(hand(db.hands[s.user_id]).t)) s.status = 'stayed';
-    advance();
+    dealRound();
   },
   player_hit(u) {
     if (openVote() && openVote().target_uid === u) fail('Đang bỏ phiếu xử thua bạn');
@@ -429,6 +484,10 @@ const A = {
       db.seats.forEach(x => bets[x.user_id] = x.bet || 10000);
       if (el.length) newVote('dealer_timeout', R().dealer_id, el, bets, 'nhà cái để chờ quá lâu');
     }
+    // nhà con đã sẵn sàng hết: tự chia bài
+    if (dealDue()) { dealRound(); return true; }
+    // ván xong (hoặc đang chờ): tự mở ván mới
+    if (nextDue()) { openRound(); return true; }
     // quá giờ mà chưa đủ 16: tự rút từng lá (cách nhau ít nhất 2 giây) cho tới khi đủ
     let drew = false;
     const t = R().phase === 'playing' && !openVote() && R().turn_uid !== R().dealer_id && seatOf(R().turn_uid);
@@ -439,7 +498,7 @@ const A = {
         && Date.now() - new Date(R().updated_at).getTime() >= AUTO_STAY * 1000 && hand(db.hands[t.user_id]).t !== 'low') {
       t.status = 'stayed'; A.send_message(t.user_id, { p_body: '⏰ Tự động bỏ qua do chờ lâu' }); advance(); drew = true;
     }
-    return drew || !(db.vote && db.vote.status === before && db.vote.id === bid);
+    return drew || !!(db.vote && (db.vote.status !== before || db.vote.id !== bid));
   },
   reset_round(u) {
     if (!(u === R().dealer_id || isAdmin(u))) fail('Chỉ nhà cái hoặc admin được huỷ ván');

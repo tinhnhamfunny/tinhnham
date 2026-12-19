@@ -195,6 +195,7 @@ begin
   end loop;
   if v_next is null then
     update room set phase = 'dealer', turn_uid = v_room.dealer_id, updated_at = now() where true;
+    perform _check_specials();
   else
     update room set turn_uid = v_next, updated_at = now() where true;
   end if;
@@ -270,6 +271,26 @@ begin
   for s in select user_id from seats where in_round and user_id <> v_room.dealer_id and result is null loop
     perform _check(s.user_id);
   end loop;
+  perform _finish_if_done();
+end $$;
+
+-- Nhà con xì dách / xì bàng: tự xét khi mọi người đã rút xong (lúc đó mới biết ai đền bài), cái không phải xét tay
+create or replace function _check_specials() returns void
+language plpgsql security definer set search_path = public as $$
+declare v_room room%rowtype; v_ids uuid[]; u uuid;
+begin
+  select * into v_room from room;
+  select coalesce(array_agg(se.user_id), '{}') into v_ids from seats se
+    join hands h on h.user_id = se.user_id
+    cross join lateral hand_info(h.cards) i
+   where se.in_round and se.user_id <> v_room.dealer_id and se.result is null and i.htype in ('xibang','xidach');
+  if coalesce(array_length(v_ids, 1), 0) = 0 then return; end if;
+  foreach u in array v_ids loop perform _check(u); end loop;
+  if exists (select 1 from seats where in_round and user_id <> v_room.dealer_id and result is null) then
+    -- còn người chờ xét: chưa lộ bài cái
+    update seats set revealed = false where user_id = v_room.dealer_id;
+    update ledger set dealer_hand = '—' where round_no = v_room.round_no and player_id = any (v_ids);
+  end if;
   perform _finish_if_done();
 end $$;
 
@@ -364,12 +385,11 @@ begin
   insert into messages(user_id, body, kind) values (v_uid, case when p_accept then '👑 Mình nhận làm cái' else '🙅 Mình không nhận làm cái' end, 'chat');
 end $$;
 
-create or replace function new_round() returns void
+create or replace function _new_round() returns void
 language plpgsql security definer set search_path = public as $$
 declare v_room room%rowtype;
 begin
   select * into v_room from room for update;
-  if not (auth.uid() = v_room.dealer_id or is_admin(auth.uid())) then raise exception 'Chỉ nhà cái mới được mở ván mới'; end if;
   if v_room.phase not in ('lobby','finished') then raise exception 'Ván đang diễn ra'; end if;
   if (select count(*) from seats) < 2 then raise exception 'Cần ít nhất 2 người trên bàn'; end if;
   -- xoá bài và kết quả thắng/thua của ván trước (sổ nợ vẫn giữ nguyên)
@@ -377,6 +397,15 @@ begin
                    revealed = false, result = null, amount = null where true;
   update hands set cards = '{}' where true;
   update room set phase = 'lobby', turn_uid = null, ready_open = true, turn_since = now(), updated_at = now() where true;  -- turn_since: mốc đếm 20s sẵn sàng
+end $$;
+
+create or replace function new_round() returns void
+language plpgsql security definer set search_path = public as $$
+declare v_room room%rowtype;
+begin
+  select * into v_room from room for update;
+  if not (auth.uid() = v_room.dealer_id or is_admin(auth.uid())) then raise exception 'Chỉ nhà cái mới được mở ván mới'; end if;
+  perform _new_round();
 end $$;
 
 create or replace function set_ready(p_ready boolean default true) returns void
@@ -387,6 +416,27 @@ begin
   if not v_room.ready_open or v_room.phase not in ('lobby','finished') then raise exception 'Chưa mở ván mới'; end if;
   if auth.uid() = v_room.dealer_id then raise exception 'Cái không cần bấm sẵn sàng'; end if;
   update seats set ready = p_ready, sitout = case when p_ready then false else sitout end where user_id = auth.uid();
+  update room set updated_at = now() where true;   -- mốc chờ trước khi tự chia bài
+end $$;
+
+-- Cái mời một nhà con rời bàn (vào bàn mà không chơi / để chờ quá lâu)
+create or replace function kick_player(p_uid uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare v_uid uuid := auth.uid(); v_room room%rowtype;
+begin
+  select * into v_room from room for update;
+  if not (v_uid = v_room.dealer_id or is_admin(v_uid)) then raise exception 'Chỉ nhà cái mới được mời rời bàn'; end if;
+  if p_uid = v_room.dealer_id or p_uid = v_uid or not exists (select 1 from seats where user_id = p_uid) then
+    raise exception 'Không mời người này rời bàn được';
+  end if;
+  if v_room.phase in ('playing','dealer') and exists (select 1 from seats where user_id = p_uid and in_round) then
+    raise exception 'Người này đang giữa ván, chưa mời rời được';
+  end if;
+  delete from seats where user_id = p_uid;
+  update hands set cards = '{}' where user_id = p_uid;
+  insert into messages(user_id, body, kind, target)
+    select v_uid, '🚪 Mình mời ' || display_name || ' rời bàn', 'kick', p_uid from profiles where id = p_uid;
+  update room set dealer_offer = case when dealer_offer = p_uid then null else dealer_offer end, updated_at = now() where true;
 end $$;
 
 create or replace function skip_unready(p_uid uuid) returns void
@@ -402,15 +452,14 @@ begin
   update room set updated_at = now() where true;
 end $$;
 
-create or replace function start_round() returns void
+create or replace function _start_round() returns void
 language plpgsql security definer set search_path = public as $$
 declare
-  v_uid uuid := auth.uid(); v_room room%rowtype; d int[]; c int[]; n int; s record; v_info record; v_dc int[];
+  v_room room%rowtype; d int[]; c int[]; n int; s record; v_info record; v_dc int[];
 begin
   select * into v_room from room for update;
-  if not (v_uid = v_room.dealer_id or is_admin(v_uid)) then raise exception 'Chỉ nhà cái mới được chia bài'; end if;
   if v_room.phase not in ('lobby','finished') then raise exception 'Ván đang diễn ra'; end if;
-  if not v_room.ready_open then raise exception 'Hãy bấm "Ván mới" để mọi người sẵn sàng trước'; end if;
+  if not v_room.ready_open then raise exception 'Chưa mở ván mới'; end if;
   if exists (select 1 from seats where user_id <> v_room.dealer_id and not ready) then raise exception 'Còn nhà con chưa bấm sẵn sàng'; end if;
   update seats set ready = false where true;
   update seats set sitout = false where user_id = v_room.dealer_id;   -- cái luôn được chia bài
@@ -442,10 +491,20 @@ begin
            where se.in_round and se.user_id <> v_room.dealer_id loop
     select * into v_info from hand_info(s.cards);
     if v_info.htype in ('xibang','xidach') then
-      update seats set status = 'stayed' where user_id = s.user_id;
+      -- mở bài ngay, khỏi rút
+      update seats set status = 'stayed', revealed = true where user_id = s.user_id;
     end if;
   end loop;
   perform _advance();
+end $$;
+
+create or replace function start_round() returns void
+language plpgsql security definer set search_path = public as $$
+declare v_room room%rowtype;
+begin
+  select * into v_room from room for update;
+  if not (auth.uid() = v_room.dealer_id or is_admin(auth.uid())) then raise exception 'Chỉ nhà cái mới được chia bài'; end if;
+  perform _start_round();
 end $$;
 
 create or replace function player_hit() returns void
@@ -772,7 +831,7 @@ end $$;
 -- Client gọi định kỳ khi nghi ngờ quá giờ: tự mở phiếu xử cái, chốt phiếu hết hạn (45 giây)
 create or replace function tick() returns void
 language plpgsql security definer set search_path = public as $$
-declare v_room room%rowtype; v votes%rowtype; v_el uuid[]; v_bets jsonb; yes int;
+declare v_room room%rowtype; v votes%rowtype; v_el uuid[]; v_bets jsonb; yes int; v_wait int; v_in int;
 begin
   if not exists (select 1 from seats where user_id = auth.uid()) then return; end if;
   select * into v_room from room for update;
@@ -791,6 +850,34 @@ begin
     update seats set ready = true, sitout = true where user_id <> v_room.dealer_id and not ready;
     update room set updated_at = now() where true;
     return;
+  end if;
+  -- nhà con đã sẵn sàng hết: tự chia bài (chờ 1,5 giây để thấy ô xanh)
+  if v_room.ready_open and v_room.phase in ('lobby','finished') and v_room.dealer_offer is null
+     and now() >= v_room.updated_at + interval '1.5 seconds'
+     and exists (select 1 from seats where user_id = v_room.dealer_id)
+     and exists (select 1 from seats where user_id <> v_room.dealer_id and not sitout)
+     and not exists (select 1 from seats where user_id <> v_room.dealer_id and not ready) then
+    perform _start_round();
+    return;
+  end if;
+  -- ván xong (hoặc đang chờ): tự mở ván mới
+  if not v_room.ready_open and v_room.phase in ('lobby','finished') and (select count(*) from seats) >= 2 then
+    v_wait := 3;
+    if v_room.phase = 'finished' then
+      v_wait := 8;
+      -- ván kết thúc ngay khi chia (xì dách / xì bàng): chừa thêm thời gian chiếu cảnh chia bài và mở bài
+      select count(*) into v_in from seats where in_round;
+      if exists (select 1 from seats se join hands h on h.user_id = se.user_id cross join lateral hand_info(h.cards) i
+                 where se.in_round and se.user_id = v_room.dealer_id and se.card_count = 2 and i.htype in ('xibang','xidach'))
+         or not exists (select 1 from seats se join hands h on h.user_id = se.user_id cross join lateral hand_info(h.cards) i
+                 where se.in_round and se.user_id <> v_room.dealer_id and (se.card_count <> 2 or i.htype not in ('xibang','xidach'))) then
+        v_wait := v_wait + v_in + 3;
+      end if;
+    end if;
+    if now() >= v_room.turn_since + make_interval(secs => v_wait) then
+      perform _new_round();
+      return;
+    end if;
   end if;
   -- quá giờ mà chưa đủ 16: tự rút từng lá (cách nhau ít nhất 2 giây) cho tới khi đủ
   if v.id is null and v_room.phase = 'playing' and v_room.turn_uid <> v_room.dealer_id
@@ -958,10 +1045,10 @@ begin
   for f in select p.oid::regprocedure as sig, p.proname from pg_proc p
            join pg_namespace n on n.oid = p.pronamespace
            where n.nspname = 'public' and p.proname in
-           ('set_avatar','admin_list_users','admin_delete_user','set_display_name','skip_unready','join_room','leave_room','set_dealer','answer_dealer','start_round','player_hit','player_stay',
+           ('_new_round','_start_round','_check_specials','kick_player','set_avatar','admin_list_users','admin_delete_user','set_display_name','skip_unready','join_room','leave_room','set_dealer','answer_dealer','start_round','player_hit','player_stay',
             'dealer_hit','dealer_check','dealer_check_one','set_direction','set_bet','send_message','say_bubble','nudge','reset_round','new_round','set_ready','dealer_skip','dealer_forfeit','cast_vote','tick','create_player','change_password','room_status','enter_room','get_room_access','set_room_access','is_member','_vote_apply','_vote_eval','_draw','_advance','_settle','_check','_finish_if_done','_den_players','handle_new_user','is_admin') loop
     execute format('revoke all on function %s from public, anon, authenticated', f.sig);
-    if f.proname in ('set_avatar','admin_list_users','admin_delete_user','set_display_name','skip_unready','join_room','leave_room','set_dealer','answer_dealer','start_round','player_hit',
+    if f.proname in ('kick_player','set_avatar','admin_list_users','admin_delete_user','set_display_name','skip_unready','join_room','leave_room','set_dealer','answer_dealer','start_round','player_hit',
                      'player_stay','dealer_hit','dealer_check','dealer_check_one','set_direction','set_bet','send_message','say_bubble','nudge','reset_round','new_round','set_ready','dealer_skip','dealer_forfeit','cast_vote','tick','create_player','change_password','room_status','enter_room','get_room_access','set_room_access','is_member') then
       execute format('grant execute on function %s to authenticated', f.sig);
     end if;
