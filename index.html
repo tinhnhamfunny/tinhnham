@@ -681,6 +681,11 @@ body:not(.inapp) #chatFab{display:none!important}
   <div id="rsMe"></div><div id="rsList"></div>
   <div class="rsFoot"><button type="button" class="btn b-gray" id="rsHide">Xem bài trên bàn</button></div>
 </div></div>
+<div class="modal" id="kickModal"><div class="box" role="alertdialog" aria-labelledby="kickTitle" aria-describedby="kickText" style="width:min(340px,100%);text-align:center">
+  <h2 id="kickTitle">Mời rời bàn?</h2>
+  <p id="kickText" style="margin:6px 0 14px"></p>
+  <div style="display:flex;gap:10px"><button class="btn b-gray" id="kickNo" type="button" style="flex:1">Huỷ</button><button class="btn b-stay" id="kickYes" type="button" style="flex:1">Mời rời bàn</button></div>
+</div></div>
 <div class="modal" id="avModal"><div class="box">
   <h2>Chọn avatar của bạn</h2>
   <div class="avgrid" id="avGrid"></div>
@@ -984,7 +989,6 @@ window.addEventListener('online',()=>{if(S.room)load().catch(()=>{})});
 async function boot(){
   showView('app');
   await load();
-  if(!myseat())await rpc('join_room'); // tự vào bàn khi đăng nhập (phòng duy nhất)
   if(!dbChannel)dbChannel=sb.channel('xd-db').on('postgres_changes',{event:'*',schema:'public'},sched)
     .subscribe(s=>{const was=live;live=s==='SUBSCRIBED';if(live&&was===false)load().catch(()=>{})});
 }
@@ -1422,6 +1426,7 @@ function paint(stage){
   $('#dirBadge').textContent=innerWidth<700?(R.direction==='ccw'?'↺ Ngược':'↻ Thuận'):(R.direction==='ccw'?'↺ Ngược chiều kim đồng hồ':'↻ Theo chiều kim đồng hồ');
   document.querySelector('.table').classList.toggle('focus',R.phase==='playing');
   renderChat();applyBubbles();
+  if(kickUid&&(!seatOf2(kickUid)||(me!==R.dealer_id&&!S.profiles[me]?.is_admin)))closeKick();
   // message
   const dn=S.profiles[R.dealer_id]?.display_name||'?',ms=myseat(),isDealer=me===R.dealer_id;
   let m='';
@@ -1594,12 +1599,27 @@ document.addEventListener('click',e=>{
   const c=e.target.closest('[data-check]');if(c){doCheck(c.dataset.check);return}
   const sk=e.target.closest('[data-skip]');if(sk){rpc('skip_unready',{p_uid:sk.dataset.skip});return}
   const kk=e.target.closest('[data-kick]');
-  if(kk){const u=kk.dataset.kick;if(confirm(`Mời ${S.profiles[u]?.display_name||'người này'} rời bàn?`))rpc('kick_player',{p_uid:u});return}
+  if(kk){askKick(kk.dataset.kick);return}
   const n=e.target.closest('[data-nudge]');
   if(n){const u=n.dataset.nudge;nudgeAt[u]=nudgeAt[u]||0;if(Date.now()-nudgeAt[u]<5000){toast('Từ từ, vừa giục xong mà 😅');return}
     nudgeAt[u]=Date.now();sb.rpc('nudge',{p_uid:u}).then(r=>{if(r.error)toast(r.error.message)})}
 });
 const nudgeAt={};
+// popup xác nhận mời nhà con rời bàn
+let kickUid=null;
+function askKick(uid){
+  const p=S.profiles[uid]||{display_name:'người này',avatar:'🙂'};kickUid=uid;
+  $('#kickText').innerHTML=`<span style="font-size:40px;display:block">${esc(p.avatar)}</span>Bạn muốn mời <b>${esc(p.display_name)}</b> rời bàn?`;
+  $('#kickModal').classList.add('show');$('#kickNo').focus();
+}
+function closeKick(){kickUid=null;$('#kickModal').classList.remove('show')}
+$('#kickNo').onclick=closeKick;
+$('#kickYes').onclick=()=>{
+  const u=kickUid;if(!u)return;
+  if(busy){toast('Đang xử lý, đợi một chút…');return}
+  closeKick();rpc('kick_player',{p_uid:u});
+};
+addEventListener('keydown',e=>{if(e.key==='Escape'&&kickUid)closeKick()});
 const PHRASES=["Mời cái xơi 🍽️", "Oắc rồi, hốt dùm 😭", "Dằn dơ xíu thử xem sao 😏", "Cái ơi, nhẹ tay thôi 🙏", "Hôm nay tui đỏ lắm 🔥", "Xì dách là chuyện nhỏ 😎", "Run quá, tay đổ mồ hôi 😰", "Đừng nhìn tui, tui không gian lận 🙈", "Cái ăn gian rồi! 🕵️", "Cho tui xin thêm 1 lá nữa 🥺", "Bài đẹp quá, tha cho tui đi 😇", "Ván này ăn đậm nha 💰", "Hồi hộp quá trời ơi 💓", "Ai thắng tui đãi trà sữa 🧋", "Cái xét nhẹ nhàng thôi nha 🥹", "Quắc rồi hả? Hú hồn 😂", "Để tui suy nghĩ chút 🤔", "Mở bài đi, đừng hù tui 👻", "Tiền bạc là phù du 💸", "Xin phép được thắng 🙏", "Tui dằn đây, không run đâu 💪", "Cái mà quắc là tui cười 3 ngày 🤣", "Bài này mà thua tui đổi nghề 😤", "Cho tui mượn may mắn với 🍀"];
 $('#bubbleList').innerHTML=PHRASES.map(t=>`<button type="button" class="phr">${esc(t)}</button>`).join('');
 let lastSay=0;
@@ -1735,7 +1755,7 @@ $('#avGrid').onclick=async e=>{
   const {error}=await sb.rpc('set_avatar',{p_avatar:b.dataset.a});
   if(error)toast(error.message);else{$('#avModal').classList.remove('show');load()}
 };
-document.querySelectorAll('.modal').forEach(m=>m.onclick=e=>{if(e.target===m)m.classList.remove('show')});
+document.querySelectorAll('.modal').forEach(m=>m.onclick=e=>{if(e.target===m)m.id==='kickModal'?closeKick():m.classList.remove('show')});
 
 /* ---------- VOICE CHAT (WebRTC mesh, tín hiệu qua Supabase Realtime) ---------- */
 const voice={on:false,muted:false,stream:null,ch:null,peers:{},ids:new Set(),speaking:new Set(),an:{},ctx:null};

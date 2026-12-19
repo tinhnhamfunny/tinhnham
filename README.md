@@ -22,7 +22,7 @@ Chỉ chơi vui: tiền mỗi lượt cố định (mặc định 10.000đ), gam
 7. Đưa lên GitHub, bật **Settings → Pages** (branch `main`, root). Mở link `https://<user>.github.io/<repo>/`.
 
 ## Cách chơi
-- Mọi người đăng nhập → **Vào bàn**. Người vào đầu tiên là cái. Ván mới **tự mở**; nhà con bấm **Sẵn sàng**, đủ người thì hệ thống **tự chia bài**.
+- Mọi người đăng nhập rồi tự bấm **Vào bàn** (không tự ngồi vào). Người vào đầu tiên là cái. Ván mới **tự mở**; nhà con bấm **Sẵn sàng**, đủ người thì hệ thống **tự chia bài**.
 - Nhà con được Xì dách / Xì bàng thì bài tự mở, tự tính tiền. Giữa hai ván, cái bấm **✕** trên ô tên để mời nhà con rời bàn.
 - Đang dùng Supabase: khi cập nhật bản mới, **chạy lại `supabase/schema.sql` trước** rồi mới đưa `index.html` lên.
 - Hết ván, cái có thể **Chuyển cái** cho người khác. Số dư giữa từng cặp được cộng dồn qua các lượt (A cái vs B: B nợ 20k thì lượt sau vẫn nợ; khi B làm cái, sổ B–A được tính tiếp theo chiều ngược lại).
